@@ -58,7 +58,16 @@ if(new URL(url).hostname!=='127.0.0.1')throw Error('Use a loopback test server')
  assert.equal(await second.p.evaluate(()=>db.ops[0].value),40000);
  assert.equal(await second.p.evaluate(()=>Cloud.copy.ops[0].value),10000);
  await go('settings');await p.locator('#backup').setInputFiles(file);await submit();await p.waitForSelector('dialog',{state:'hidden'});await synced();assert.equal(server.payload.ops.length,1);
- assert.deepEqual(errors,[]);console.log('PASS auth, migration, encrypted cache, offline, two devices, conflict, JSON import/export');
+ await go('settings');await go('demo');await go('monthly:out');
+ const feeRow=p.locator('#results .row').filter({hasText:'Проценты · Платёж'});
+ assert.match(await feeRow.innerText(),/1\s?060/);
+ await go('filter:in');assert.equal(await feeRow.count(),0);
+ await go('filter:debt');assert.match(await p.locator('#results').innerText(),/6\s?200/);
+ await go('goto:home');await go('newdebt');
+ await p.locator('dialog [name=type]').selectOption('loan');
+ await p.waitForSelector('.sheet-art.credit .f-loan');
+ await go('close');await go('demo');
+ assert.deepEqual(errors,[]);console.log('PASS flowers, monthly interest, auth, migration, encrypted cache, offline, two devices, conflict, JSON import/export');
  }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});
 

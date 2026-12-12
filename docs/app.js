@@ -419,7 +419,15 @@ function stats(){
 
 
 function operationList(){
- return opsList(db.ops.filter(o=>(!filters.kind||(filters.kind==='debt'?o.debt:o.kind===filters.kind))&&(!filters.account||o.account===filters.account||o.to===filters.account)&&(!filters.from||o.date>=filters.from)&&(!filters.until||o.date<=filters.until)&&[o.name,o.cat,by(db.debts,o.debt)?.name,rub(o.value)].join(' ').toLowerCase().includes((filters.q||'').toLowerCase())))
+ const {kind,account,from,until,q}=filters,financial=kind==='in'||kind==='out';
+ // Match the monthly totals. A payment contributes only its interest, but opens the full record.
+ const rows=db.ops.filter(o=>{
+  if(account&&o.account!==account&&o.to!==account)return false;
+  if((from&&o.date<from)||(until&&o.date>until))return false;
+  if(financial)return amount(db,o,kind)>0;
+  return !kind||(kind==='debt'?o.debt:o.kind===kind);
+ }).map(o=>financial&&o.kind==='pay'?{...o,name:'Проценты · '+o.name,value:o.fee}:o);
+ return opsList(rows.filter(o=>[o.name,o.cat,by(db.debts,o.debt)?.name,rub(o.value)].join(' ').toLowerCase().includes((q||'').toLowerCase())))
 }
 function operations(){
  return `<input type="search" aria-label="Поиск операций" placeholder="Поиск по названию, категории, сумме" value="${esc(filters.q)}" id="search">`+seg('filter',{'':'Все',out:'Расходы',in:'Доходы',move:'Переводы',debt:'Долги'},filters.kind||'','pills')+
