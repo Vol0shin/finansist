@@ -70,22 +70,32 @@ const paths={
  target:'M21 12A9 9 0 1 1 12 3M16 12A4 4 0 1 1 12 8M12 12 21 3M17 3V7H21',
  edit:'M3 21 4 16 17 3 21 7 8 20ZM14 6 18 10',file:'M5 3H14L19 8V21H5ZM9 12H15M9 16H15',bolt:'M14 2 4 14H11L10 22 20 9H13Z',check:'M4 12 10 18 21 6',clock:'M21 12A9 9 0 1 1 3 12 9 9 0 1 1 21 12M12 7V12L16 14',
 };
+const flower=Flora.img;
+const groupIcon={card:'wallet',file:'reports',goals:'target',debts:'debt',overview:'stats',ops:'list'};
+const symbol=(k,n)=>Flora.entries[k]?flower(k,n):groupIcon[k]?flower(groupIcon[k],n):icon(k,n);
 const icon=(k,n=22)=>`<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`;
-const btn=(a,t,c='',lab='')=>`<button type="button" class="${c}" data-a="${esc(a)}"${lab?` aria-label="${lab}"`:''}>${t}</button>`;
+const btn=(a,t,c='',lab='',state='')=>`<button type="button" class="${c}" data-a="${esc(a)}"${state}${lab?` aria-label="${lab}"`:''}>${t}</button>`;
 const roundBtn=(a,k,l)=>btn(a,icon(k),'round',l);
-const badge=(k,c='')=>`<span class="badge ${c}">${icon(k,20)}</span>`;
+const badge=(k,c='')=>`<span class="badge ${c}">${symbol(k,32)}</span>`;
 const row=(a,k,t,s='',v='',c='')=>btn(a,`${k?badge(k,c):''}<span class="grow"><b>${esc(t)}</b>${s?`<small>${esc(s)}</small>`:''}</span>${v?`<span class="end ${c}">${esc(v)}</span>`:''}${icon('next',15)}`,'row');
 const box=(x,c='')=>`<div class="box ${c}">${x}</div>`;
-const head=(title,a='',label='')=>`<div class="head"><h2>${esc(title)}</h2>${a?btn(a,label||icon('plus'),'',label?'':'Добавить'):''}</div>`;
+const head=(title,a='',label='')=>`<div class="head"><h2>${esc(title)}</h2>${a?btn(a,label||icon('plus',18),label?'':'mini-add',label?'':'Добавить'):''}</div>`;
 const line=(t,v,c='')=>`<div class="line"><span>${esc(t)}</span><b class="${c}">${esc(v)}</b></div>`;
 const metric=(t,v,c='')=>`<div class="metric"><div class="sub">${t}</div><b class="${c}">${esc(v)}</b></div>`;
 const grid=(...s)=>`<div class="grid">${s.join('')}</div>`;
 const bar=(x,y,over=false)=>`<div class="progress"><i class="${x>=y&&!over?'full':''}" style="width:${pct(x,y)}%"></i></div>`;
 const blank=t=>`<div class="empty">${t}</div>`;
-const seg=(key,obj,active,c='seg')=>`<div class="${c}">${Object.entries(obj).map(([v,t])=>btn(key+':'+v,t,`${c==='pills'?'pill':''} ${v===active?'on':''}`)).join('')}</div>`;
+const seg=(key,obj,active,c='seg')=>`<div class="${c}">${Object.entries(obj).map(([v,t])=>btn(key+':'+v,(['tab','tx','planKind'].includes(key)?symbol(v,23):'')+t,`${c==='pills'?'pill':''} ${v===active?'on':''}`,'',` aria-pressed="${v===active}"`)).join('')}</div>`;
 const months=()=>`<div class="months">${btn('prev',icon('back'),'','Предыдущий месяц')}<b>${monthName(period)}</b>${btn('next',icon('next'),'','Следующий месяц')}</div>`;
-function show(title,html,submit,label='Сохранить'){
- inside.oninput=null;inside.innerHTML=`<header><h2>${esc(title)}</h2>${roundBtn('close','close','Закрыть')}</header>`+(submit?`<form>${html}<div class="error" role="alert"></div><button class="primary">${label}</button></form>`:html+'<div class="error"></div>');
+const dialogFlower=new Map(Object.entries({
+ 'Перевод':'move','Доход':'in','Расход':'out','Операция':'list','Новая копилка':'target','Новый счёт':'wallet','Изменить счёт':'wallet','Сверить остаток':'wallet',
+ 'Новый долг':'debt','Изменить долг':'debt','Увеличить долг':'debt','Уточнить остаток':'debt','Записать платёж':'pay','Калькулятор':'calc',
+ 'Статья плана':'budget','Добавить в план':'plan','Начисление зарплаты':'payin','Связать с планом?':'plan','Синхронизация':'sync','Заменить текущие данные?':'reports','Добавить':'add'
+}));
+function show(title,html,submit,label='Сохранить',floral=dialogFlower.get(title)){
+ const art=title==='Добавить'?'duet':title==='Новый долг'?'pair':'';
+ const intro=art?'<div class="sheet-art '+art+'" aria-hidden="true"></div>':'';
+ inside.oninput=null;inside.innerHTML=`<header>${floral?flower(floral,34):''}<h2 class="grow">${esc(title)}</h2>${roundBtn('close','close','Закрыть')}</header>`+intro+(submit?`<form>${html}<div class="error" role="alert"></div><button class="primary">${label}</button></form>`:html+'<div class="error"></div>');
  if(submit)inside.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await submit(Object.fromEntries(new FormData(e.target)))}catch(err){error(err)}};
  if(!modal.open)modal.showModal();modal.scrollTop=0;
 }
@@ -101,12 +111,12 @@ const catInput=(kind,val)=>field('Категория','cat',val,'text','required
 const removeBtn=(k,v)=>v?btn('delete:'+k+':'+v,'Удалить','danger'):'';
 const totals=(kind,m=month())=>sum(db.ops.filter(o=>month(o.date)===m),o=>amount(db,o,kind));
 const debtTotal=(out=false)=>sum(db.debts.filter(d=>d.out===out),d=>outstanding(db,d));
-const debtRow=d=>row('debt:'+d.id,d.loan?'card':'debt',d.name,!outstanding(db,d)?'Погашен':(d.out?'Мне должны':d.loan?`Кредит · ${d.rate}%`:'Я должен')+(d.goal?' · до '+fmt(d.goal):''),money(outstanding(db,d)),d.out?'good':'');
+const debtRow=d=>row('debt:'+d.id,d.loan?'loan':'debt',d.name,!outstanding(db,d)?'Погашен':(d.out?'Мне должны':d.loan?`Кредит · ${d.rate}%`:'Я должен')+(d.goal?' · до '+fmt(d.goal):''),money(outstanding(db,d)),d.out?'good':'');
 const accountRow=a=>row('account:'+a.id,a.goal?'target':a.bank?'card':'wallet',a.name,[a.bank,reserved(db,a)?'Резерв '+money(reserved(db,a)):''].filter(Boolean).join(' · '),money(balance(db,a.id)));
 const names={in:'Доход',out:'Расход',move:'Перевод',borrow:'Увеличение долга',pay:'Погашение',up:'Увеличение остатка',down:'Уменьшение остатка'};
 function opRow(o){
  const v=effect(db,o),t=by(db.debts,o.debt);
- return row('op:'+o.id,o.kind==='move'?'move':t?'debt':o.kind,o.name,[fmt(o.date,false),t?t.name:o.cat,by(db.accounts,o.account)?.name,o.to?'→ '+by(db.accounts,o.to).name:''].filter(Boolean).join(' · '),(o.kind==='move'?'':v>0||o.kind==='up'?'+':'−')+money(o.value),o.kind==='move'?'':v>0?'good':'');
+ return row('op:'+o.id,o.kind==='pay'?'pay':t?t.loan?'loan':'debt':o.kind,o.name,[fmt(o.date,false),t?t.name:o.cat,by(db.accounts,o.account)?.name,o.to?'→ '+by(db.accounts,o.to).name:''].filter(Boolean).join(' · '),(o.kind==='move'?'':v>0||o.kind==='up'?'+':'−')+money(o.value),o.kind==='move'?'':v>0?'good':'');
 }
 function opsList(list){return box([...list].sort(newest).map(opRow).join('')||blank('Здесь появятся операции'),'tight')}
 function goalBox(a){
@@ -116,36 +126,25 @@ function goalBox(a){
  (days?line('До '+fmt(a.until),money(Math.ceil(rest/days))+' в день'):'')+line('Осталось',money(rest))+
  (a.monthly?line('По плану в месяц',money(a.monthly)):'')+grid(btn('fund:'+a.id,'Пополнить','secondary'),btn('withdraw:'+a.id,'Снять','secondary')))
 }
+
 function home(){
  const list=db.debts.filter(d=>outstanding(db,d)>0),goals=db.accounts.filter(a=>a.goal);
- return `<div class="cols"><div><section class="hero"><canvas width="500" height="420" class="art" aria-hidden="true"></canvas><div class="sub">Доступно сейчас</div><div class="big">${money(liquid(db))}</div>`+
- grid(metric(`<span class="flex">${icon('in',15)} Доходы</span>`,money(totals('in'))),metric(`<span class="flex">${icon('out',15)} Расходы</span>`,money(totals('out'))))+
- `</section><div class="actions">${[['out','Расход'],['in','Доход'],['move','Перевод'],['debt','Долг']].map(([k,t])=>btn(k==='debt'?'newdebt':'tx:'+k,`<span class="round">${icon(k,24)}</span>${t}`)).join('')}</div>
- <form class="quick" id="quick">${icon('bolt',18)}<input aria-label="Быстрый ввод" placeholder="Кофе 250 или +5000 работа" maxlength="100" required><button aria-label="Ввести">${icon('next')}</button></form>`+
- btn('folder',badge('debt','accent')+`<span class="grow"><b>Мои долги</b><small>${list.length?'Активных · '+list.length:'Долги и кредиты'}</small></span><b class="end">${money(debtTotal())}</b>${icon(opened?'down':'next',17)}`,'tile')+
+ const a=money(liquid(db)),size=a.length>=15?'xs':a.length>=11?'sm':'';
+ const quick=[['out','Расход'],['in','Доход'],['move','Перевод'],['debt','Долг']];
+ return `<div class="cols"><div><section class="hero">
+ <div class="sub">Доступно сейчас</div><div class="big ${size}">${a}</div>
+ <div class="grid balance-totals">${['in','out'].map(k=>btn('monthly:'+k,metric(`<span class="flex">${flower(k,20)} ${k==='in'?'Доходы':'Расходы'}</span>`,money(totals(k))),'balance-total')).join('')}</div>
+ </section><div class="actions">${quick.map(([k,t])=>btn(k==='debt'?'newdebt':'tx:'+k,flower(k,44)+t,'action action-'+k)).join('')}</div>
+ <form class="quick" id="quick">${icon('bolt',18)}<input aria-label="Быстрый ввод" placeholder="Кофе 250 или +5000 работа" maxlength="100" required><button aria-label="Ввести">${icon('next',18)}</button></form>`+
+ btn('folder',`<span class="bouquet">${flower('debt',45)}${flower('loan',42)}</span><span class="grow"><b>Мои долги</b><small>${list.length?'Активных · '+list.length:'Долги и кредиты'}</small></span><b class="end">${money(debtTotal())}</b>${icon(opened?'down':'next',17)}`,'tile debt-folder')+
  (opened?box(db.debts.map(debtRow).join('')+btn('newdebt','+ Добавить долг','secondary')+btn('debtstats','Статистика долгов','text wide')):'')+
  head('Счета','account')+box(db.accounts.filter(a=>!a.goal).map(accountRow).join(''),'tight')+
  head('Копилки','goal')+(goals.length?goals.map(goalBox).join(''):btn('goal',badge('target')+'Создать цель','tile'))+
  `</div><div>`+head('Ближайшие платежи','goto:plan','План')+box(upcoming().slice(0,4).map(eventRow).join('')||row('newplan','plan','Добавить в план','Платежи и поступления'),'tight')+
- head('Последние операции','goto:ops','Все')+(db.ops.length?opsList([...db.ops].sort(newest).slice(0,5)):box(row('tx:out','plus','Добавить операцию','Расход, доход или перевод')+(!demo?row('demo','stats','Посмотреть пример','Демо с вымышленными данными'):''),'tight'))+
+ head('Последние операции','goto:ops','Все')+(db.ops.length?opsList([...db.ops].sort(newest).slice(0,5)):box(row('tx:out','list','Добавить операцию','Расход, доход или перевод')+(!demo?row('demo','stats','Посмотреть пример','Демо с вымышленными данными'):''),'tight'))+
  head('Потоки денег','flows','Подробнее')+box(sankey(month(),true))+`</div></div>`;
 }
-// Draw a ribbon from a parametric loop. The stroke order gives each crossing depth.
-function art(){
- const c=$('.art');if(!c)return;
- const ctx=c.getContext('2d');ctx.translate(264,207);ctx.rotate(-.63);
- for(let j=0;j<68;j++){
- const u=j/67;ctx.beginPath();
- for(let i=0;i<=440;i++){
- const t=i*Math.PI/220,r=128+56*Math.cos(t*3+u*1.35);
- ctx.lineTo(r*Math.cos(2*t)+u*58-29,r*.86*Math.sin(2*t)+Math.sin(3*t)*38+u*49-24)
- }
- ctx.strokeStyle=`hsla(${353+u*10},100%,${39+u*27}%,${.36+u*.58})`;ctx.lineWidth=1.6;ctx.stroke()
- }
-}
-
-
-function accountForm(a,goal=!!a?.goal){
+ function accountForm(a,goal=!!a?.goal){
  show(a?'Изменить счёт':goal?'Новая копилка':'Новый счёт',
  field('Название','name',a?.name,'text','required')+
  (goal?cash('Цель','goal',a?.goal)+dateField('Накопить к','until',a?.until,false)+cash('План пополнений за месяц','monthly',a?.monthly,false):
@@ -216,6 +215,14 @@ function debtForm(d,converted){
  const form=$('dialog form');
  function estimate(){
  const f=Object.fromEntries(new FormData(form)),loan=f.type==='loan';
+ const hero=$('dialog header .flower'),key=loan?'loan':'debt';
+ if(hero&&!hero.classList.contains('f-'+key))hero.outerHTML=flower(key,34);
+ const banner=$('dialog .sheet-art');
+ if(banner){
+  banner.classList.toggle('credit',loan);
+  banner.innerHTML=loan?flower('loan',86):'';
+  $('dialog header h2').textContent=loan?'Новый кредит':'Новый долг';
+ }
  $('#existing').hidden=!!from||f.mode==='new';if($('#borrowAccount'))$('#borrowAccount').hidden=f.mode!=='new';
  $('#rate').hidden=!loan;form.elements.rate.disabled=!loan;
  const p=converted?.value||round(Number(f.original?.replace(',','.'))*100),term=+f.term*+f.unit,r=loan?+f.rate:0;
@@ -232,8 +239,8 @@ function detail(key){
  (p?btn('pay:'+key,d.out?'Записать возврат':'Внести платёж','primary'):'<p class="good">Долг погашен</p>')+
  grid(btn('borrow:'+key,'Увеличить','secondary'),btn('adjust:'+key,'Уточнить остаток','secondary'))+
  box(line('Первоначальная сумма',money(d.original))+line('Дата выдачи',fmt(d.start))+line('Срок',d.term+' мес.')+(d.loan?line('Ставка',d.rate+'% годовых'):'')+line('Платёж в месяц',money(d.payment))+(next?line('Ближайший платёж',fmt(next.date)):'')+(d.goal?line('Цель',fmt(d.goal))+(p?line('К цели в месяц',n>0?money(annuity(p,d.rate,n)):'Срок наступил'):''):'')+line('Платежи в приложении',money(payments))+line('Из них проценты',money(fees)))+
- (p?btn('calc:'+key,icon('calc')+'Калькулятор погашения','primary'):'')+
- btn('editdebt:'+key,icon('edit')+'Изменить условия','secondary')+head('История')+opsList(ops))
+ (p?btn('calc:'+key,flower('calc',25)+'Калькулятор погашения','primary'):'')+
+ btn('editdebt:'+key,icon('edit')+'Изменить условия','secondary')+head('История')+opsList(ops),null,'',d.loan?'loan':'debt')
 }
 function payment(d,kind,o,link=false){
  const p=outstanding(db,d)-(o?delta(o):0),isPay=kind==='pay',adjust=['adjust','up','down'].includes(kind),k=d.out?'in':'out';
@@ -294,7 +301,7 @@ function upcoming(m){
 }
 function eventRow(e){
  const late=e.date<today()&&e.left>0;
- return row(e.debt?'debt:'+e.debt:'event:'+e.id+':'+e.period,e.debt?'debt':!e.left?'check':'plan',e.name,fmt(e.date,false)+(late?' · Просрочено':e.paid?' · Учтено '+money(e.paid):''),e.left?(e.kind==='in'?'+':'−')+money(e.left):'Готово',late?'bad':e.kind==='in'?'good':'')
+ return row(e.debt?'debt:'+e.debt:'event:'+e.id+':'+e.period,e.debt?(by(db.debts,e.debt)?.loan?'loan':'debt'):!e.left?'check':e.gross?'payin':'plan',e.name,fmt(e.date,false)+(late?' · Просрочено':e.paid?' · Учтено '+money(e.paid):''),e.left?(e.kind==='in'?'+':'−')+money(e.left):'Готово',late?'bad':e.kind==='in'?'good':'')
 }
 function calendar(){
  const at=period+'-01',list=upcoming(period),n=date(shift(at));n.setDate(0);
@@ -308,7 +315,7 @@ function planForm(b,kind=b?.kind||'out'){
  show(b?'Статья плана':'Добавить в план',(!b?seg('planKind',{out:'Расход',in:'Доход'},kind):'')+
  select('Формат','format',[['dated',kind==='in'?'Ожидаемое поступление':'Обязательный платёж'],['limit',kind==='in'?'План на месяц':'Лимит на месяц']],b&&!b.dated?'limit':'dated')+
  field('Название','name',b?.name)+catInput(kind,b?.cat)+cash('Сумма','value',b?.value)+dateField('Дата или начало месяца','date',b?.date||(period===month()?today():period+'-01'))+
- (kind==='out'?'<details><summary>Резерв на первый платёж</summary>'+select('Счёт','reserveAccount',[['','Не резервировать'],...opts(db.accounts.filter(a=>!a.goal))],b?.reserveAccount)+cash('Отложить','hold',b?.hold,false)+'<small>Только для платежа с датой. При оплате резерв уменьшится.</small></details>':'')+check('Повторять каждый месяц','repeat',b?.repeat)+field('Последний месяц повторения (если нужен)','end',b?.end||'','month')+
+ (kind==='out'?'<details><summary>'+flower('reserve',24)+'Резерв на первый платёж</summary>'+select('Счёт','reserveAccount',[['','Не резервировать'],...opts(db.accounts.filter(a=>!a.goal))],b?.reserveAccount)+cash('Отложить','hold',b?.hold,false)+'<small>Только для платежа с датой. При оплате резерв уменьшится.</small></details>':'')+check('Повторять каждый месяц','repeat',b?.repeat)+field('Последний месяц повторения (если нужен)','end',b?.end||'','month')+
  '<p class="hint">Для одной категории берём большую сумму из лимита и платежей. Отдельные обязательства складываются. В план деньги попадают без списания со счёта.</p>'+removeBtn('plans',b?.id),f=>save(x=>{
  const item={id:b?.id||id(),name:f.name.trim()||f.cat,cat:f.cat,kind,date:f.date,value:pos(f.value),repeat:!!f.repeat,end:f.repeat?f.end:'',dated:f.format==='dated'};
  if(f.reserveAccount&&item.dated){
@@ -350,7 +357,7 @@ function plan(){
  }
  const inc=budget(db,period,'in'),exp=budget(db,period,'out'),pi=sum(inc,r=>r.plan),po=sum(exp,r=>r.plan),ev=upcoming(period);
  return top+months()+box(`<div class="sub">Плановый результат</div><div class="big">${money(pi-po)}</div><hr>`+grid(metric('План доходов',money(pi)),metric('План расходов',money(po)),metric('Получено',money(totals('in',period)),'good'),metric('Потрачено',money(totals('out',period))))+`<small>Тело долга и переводы учитываются отдельно в прогнозе.</small>`)+
- grid(btn('newplan',icon('plus',18)+'В план','primary'),btn('payroll','Начисление','secondary'))+calendar()+
+ grid(btn('newplan',icon('plus',18)+'В план','primary'),btn('payroll',flower('payin',22)+'Начисление','secondary'))+calendar()+
  head('Платежи и поступления')+box(ev.filter(e=>e.left).map(eventRow).join('')||blank('Нет открытых платежей'),'tight')+
  planGroup('Обязательные',exp.filter(r=>r.due),'out')+planGroup('Гибкие',exp.filter(r=>!r.due&&r.plan),'out')+planGroup('Вне плана',exp.filter(r=>!r.plan),'out')+planGroup('Доходы',inc,'in')+
  head('Долги и кредиты','newdebt')+box(db.debts.map(debtRow).join('')||blank('Нет долгов'),'tight')
@@ -360,7 +367,7 @@ function chart(data){
  const y=v=>9+108*(max-v)/(max-min||1),points=data.map((r,i)=>`${4+312*i/Math.max(1,data.length-1)},${y(r.v)}`).join(' ');
  return `<svg class="chart" role="img" aria-label="Изменение остатка" viewBox="0 0 320 130"><defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#ff3950" stop-opacity=".38"/><stop offset="1" stop-color="#ff3950" stop-opacity="0"/></linearGradient></defs>${[9,63,117].map(n=>`<path d="M4 ${n}H316" stroke="#ffffff18" stroke-dasharray="3 4"/>`).join('')}<polygon points="4,125 ${points} 316,125" fill="url(#fill)"/><polyline points="${points}" fill="none" stroke="#ff4358" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.7"/></svg><div class="between sub"><span>${fmt(data[0].date,false)}</span><span>${fmt(data.at(-1).date,false)}</span></div>`
 }
-const palette=['#ff465b','#ffa084','#a797ff','#65d9c1','#6da3ff','#e9c371','#e092c6','#a2a4b0'];
+const palette=['#ff3e60','#ff967f','#ac7bff','#f469c4','#f4bdde','#8765fe','#ff798c','#b2a1c8'];
 function groups(m,kind){
  const map=new Map();
  for(const o of db.ops.filter(o=>month(o.date)===m)){
@@ -380,10 +387,10 @@ function sankey(m,mini=false){
  const list=compress(items),gap=(h-total*scale)/list.length;
  let top=gap/2,center=(h-total*scale)/2;
  return list.map(([name,v],i)=>{
- const x=from?6:326,mid=166,a=v*scale,color=from?['#63dbb1','#86beff','#ae91ff','#fac875'][i%4]:name==='Остаток'?'#75dabc':palette[i],yy=top+a/2,cy=center+a/2;
+ const x=from?6:326,mid=166,a=v*scale,color=from?['#bb89ff','#ff91b6','#ee7bff','#ffb985'][i%4]:name==='Остаток'?'#ccadff':palette[i],yy=top+a/2,cy=center+a/2;
  const textX=from?0:332,anchor=from?'start':'end';
  const mark=`<path d="M${x} ${yy} C${(x+mid)/2} ${yy} ${(x+mid)/2} ${cy} ${mid} ${cy}" stroke="${color}" stroke-width="${Math.max(.7,a)}" opacity=".56" fill="none"/><rect x="${x-3}" y="${top}" width="6" height="${Math.max(a,2)}" fill="${color}" rx="2"/>`;
- const text=`<text x="${textX}" y="${yy-2}" text-anchor="${anchor}" fill="#fff" font-size="12" font-weight="600" stroke="#1c1c20" stroke-width="3" paint-order="stroke">${esc(name.length>15?name.slice(0,14)+'…':name)}<tspan x="${textX}" dy="14" font-size="11">${money(v)}</tspan></text>`;
+ const text=`<text x="${textX}" y="${yy-2}" text-anchor="${anchor}" fill="#fff" font-size="12" font-weight="600" stroke="#17151e" stroke-width="3" paint-order="stroke">${esc(name.length>15?name.slice(0,14)+'…':name)}<tspan x="${textX}" dy="14" font-size="11">${money(v)}</tspan></text>`;
  top+=a+gap;center+=a;return mark+text
  }).join('')
  }
@@ -403,7 +410,7 @@ function stats(){
  return {date:last,v:sum(all.filter(d=>d.start<=last),d=>outstanding(db,d,last))}});
  return top+box(`<div class="sub">Я должен сейчас</div><div class="big">${money(debtTotal())}</div>`+line('Мне должны',money(debtTotal(true)))+line('Активные долги',all.filter(d=>outstanding(db,d)).length)+`<hr>`+grid(metric('Платежи за месяц',money(sum(paid,o=>o.value))),metric('Из них проценты',money(sum(paid,o=>o.fee))))+line('Погашено основного долга',money(sum(paid,o=>o.value-o.fee))))+
  box(`<h3>Остаток по месяцам</h3>`+chart(data)+`<small>По внесённой истории. Начальный остаток учитывается с даты выдачи.</small>`+data.map(o=>line(monthName(month(o.date)),money(o.v))).join(''))+
- btn('calc',icon('calc')+'Калькулятор','secondary')+head('Все долги','newdebt')+box(db.debts.map(debtRow).join('')||blank('Нет долгов'),'tight')
+ btn('calc',flower('calc',25)+'Калькулятор','secondary')+head('Все долги','newdebt')+box(db.debts.map(debtRow).join('')||blank('Нет долгов'),'tight')
  }
  const result=box(`<div class="sub">Результат месяца</div><div class="big">${money(inc-out)}</div><hr>`+grid(metric('Доходы',money(inc),'good'),metric('Расходы',money(out),'red')));
  if(tab==='reports')return top+result+box(Array.from({length:12},(_,i)=>{const m=month(shift(period+'-01',-i));return line(monthName(m),money(totals('in',m)-totals('out',m)))}).join(''))+btn('csv','Скачать операции месяца · CSV','primary')+btn('report','Полный отчёт · JSON','secondary')+btn('print','Печать или PDF','secondary');
@@ -424,8 +431,10 @@ function render(){
  $('#demo').innerHTML=demo?btn('demo','Демо · Вернуться к своим данным'):'';
  app.innerHTML=`<header>${page==='home'?'<img src="icon.svg" class="brand" alt="Я">':''}<div class="grow"><h1 class="${page==='home'?'logo':''}">${top[page]}</h1>${page==='home'?`<small>${monthName(month())}</small>`:''}</div>${roundBtn('hide',hidden?'hide':'eye','Скрыть или показать суммы')}${roundBtn('settings','gear','Настройки')}</header>`+
  Cloud.statusBar()+({home,ops:operations,plan,stats})[page]();
- $('nav').innerHTML=Object.entries({home:'Главная',ops:'Операции',add:'Добавить',plan:'План',stats:'Аналитика'}).map(([k,t])=>k==='add'?btn('add',icon('plus',27),'add','Добавить'):btn('goto:'+k,icon(k==='ops'?'list':k)+t,page===k?'on':'')).join('');
- art();
+ $('nav').innerHTML=Object.entries({home:'Главная',ops:'Операции',add:'Добавить',plan:'План',stats:'Аналитика'}).map(([k,t])=>k==='add'?btn('add',flower('add',54),'add','Добавить'):btn('goto:'+k,symbol(k,27)+t,page===k?'on':'')).join('');
+ app.dataset.page=page;app.dataset.section=tab;
+ $('nav .on')?.setAttribute('aria-current','page');
+ $('[data-a="folder"]')?.setAttribute('aria-expanded',String(opened));
  if($('#search'))$('#search').oninput=e=>{filters.q=e.target.value;$('#results').innerHTML=operationList()};
  if($('#quick'))$('#quick').onsubmit=e=>{
  e.preventDefault();const s=e.target.querySelector('input').value.trim(),match=s.match(/([+-]?)(\d+(?:[.,]\d{1,2})?)/);
@@ -456,14 +465,14 @@ async function settings(){
  const before=!demo&&Cloud.copy;
  show('Настройки',row('calc','calc','Калькулятор кредита','Сравнение платежей')+
  (demo?'<p class="hint">Демо работает в памяти. При выходе примеры сбросятся.</p>':
- Cloud.statusBar()+row('syncinfo','move','Синхронизация','Supabase и это устройство')+head('Мои данные')+row('export','file','Скачать копию JSON','Все счета, долги и операции')+row('import','in','Загрузить копию','Из приложения «Я»')+`<input type="file" id="backup" accept="application/json,.json" hidden>`+
- (before?row('restore','clock','Вернуть данные до импорта'):'')+
+ Cloud.statusBar()+row('syncinfo','sync','Синхронизация','Supabase и это устройство')+head('Мои данные')+row('export','file','Скачать копию JSON','Все счета, долги и операции')+row('import','reports','Загрузить копию','Из приложения «Я»')+`<input type="file" id="backup" accept="application/json,.json" hidden>`+
+ (before?row('restore','reports','Вернуть данные до импорта'):'')+
  `<p class="hint">Данные хранятся в Supabase и в зашифрованной копии на устройстве. Перед очисткой браузера проверьте синхронизацию. Храните выгруженный JSON в безопасном месте, он не зашифрован.</p>`+btn('signout','Выйти из аккаунта','secondary')+``)+
- row('demo','stats',demo?'Выйти из демо':'Открыть демо','Отдельные вымышленные данные')+
+ '<a class="guide-link row" href="flowers.html" target="_blank" rel="noopener">'+badge('home')+'<span class="grow"><b>Цветы и их смысл</b><small>Справочник по разделам</small></span>'+icon('next',16)+'</a>'+row('demo','stats',demo?'Выйти из демо':'Открыть демо','Отдельные вымышленные данные')+
  head('Звук операций')+field('Громкость · 0 отключает звук','volume',db.volume,'range','min="0" max="1" step="0.05"')+btn('volume','Сохранить громкость','secondary')+
  head('Установка')+(installed?btn('install','Установить на телефон','primary'):'')+
  `<p class="hint">В Chrome на Android откройте меню ⋮ → «Добавить на главный экран» → «Установить». В Safari выберите «Поделиться» → «На экран Домой». Начните учёт в установленном приложении.</p><p class="sub">${offline?'Готово к работе без сети':'Офлайн-копия ещё не готова. Оставьте страницу открытой при подключении к сети.'}</p>`+
- `<details><summary>Как вести учёт</summary><p class="hint">Задайте начальную сумму в счёте. В быстром вводе укажите «Метро 65» или «+3000 работа». Категория запомнится после сохранения. Для движения между своими счетами используйте перевод.</p><p class="hint">Старый долг заводите с остатком, новый — с зачислением. Для фактической оплаты выберите долг и внесите платёж. В режиме «Из операций» выберите существующий расход. Переводы и основной долг не входят в доходы и расходы.</p><p class="hint">Платежи вводятся вручную. Приложение не подключается к банкам. Прогноз и калькулятор показывают модель, не банковскую выписку. Для защиты данных используйте блокировку телефона.</p></details><div class="foot">Я · 2.0 · Только рубли</div>`);
+ `<details><summary>Как вести учёт</summary><p class="hint">Задайте начальную сумму в счёте. В быстром вводе укажите «Метро 65» или «+3000 работа». Категория запомнится после сохранения. Для движения между своими счетами используйте перевод.</p><p class="hint">Старый долг заводите с остатком, новый — с зачислением. Для фактической оплаты выберите долг и внесите платёж. В режиме «Из операций» выберите существующий расход. Переводы и основной долг не входят в доходы и расходы.</p><p class="hint">Платежи вводятся вручную. Приложение не подключается к банкам. Прогноз и калькулятор показывают модель, не банковскую выписку. Для защиты данных используйте блокировку телефона.</p></details><div class="foot">Я · 3.0 · Только рубли</div>`);
  if($('#backup'))$('#backup').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;
  try{confirmRestore(validate(JSON.parse(await file.text())))}catch{error(Error('Неверная копия. Текущие данные сохранены.'))}
@@ -498,6 +507,7 @@ async function act(action){
  case 'fund':return transaction('move',{},null,{to:k});
  case 'withdraw':return transaction('move',{},null,{account:k});
  case 'accops':filters={account:k};return go('ops');
+ case 'monthly':filters={kind:k,from:month()+'-01',until:today()};return go('ops');
  case 'filter':filters.kind=k;break;
  case 'filterForm':return show('Фильтры',select('Счёт','account',[['','Все счета'],...opts(db.accounts)],filters.account)+grid(dateField('От','from',filters.from,false),dateField('До','until',filters.until,false))+btn('clear','Сбросить','secondary'),f=>{if(f.from&&f.until&&f.from>f.until)throw Error('Проверьте даты');Object.assign(filters,f);modal.close();render()},'Применить');
  case 'clear':filters={};modal.close();break;

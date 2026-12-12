@@ -70,9 +70,9 @@ const Cloud=(()=>{
   document.body.classList.add('auth');
   app.innerHTML='<div class="auth-bg"></div>';$('nav').innerHTML='';$('#demo').innerHTML='';$('#toast').textContent='';
   inside.oninput=null;
-  inside.innerHTML=`<div class="auth-brand"><img src="icon.svg" width="56" alt="Я"><div><h2>Мои финансы</h2><small>Личный кабинет</small></div></div>
+  inside.innerHTML=`<div class="auth-brand"><span class="wordmark"><img src="icon.svg" width="32" height="32" alt="Я">Мои финансы</span></div>
   ${off?'':`<div class="seg"><button type="button" data-mode="login" class="${reg?'':'on'}">Вход</button><button type="button" data-mode="signup" class="${reg?'on':''}">Регистрация</button></div>`}
-  <h1>${off?'Вход без сети':reg?'Создать аккаунт':'Войти'}</h1>
+  <h1>${Flora.img('login',29)}${off?'Вход без сети':reg?'Создать аккаунт':'Войти'}</h1>
   <p class="hint">${esc(message||(off?'Введите почту и пароль последнего входа на этом устройстве.':reg?'Регистрация доступна только владельцу. На почту придёт письмо для подтверждения.':'Войдите, чтобы открыть счета, операции и долги.'))}</p>
   <form id="loginForm"><label>Электронная почта<input type="email" name="email" autocomplete="username" autocapitalize="none" inputmode="email" value="${esc(email)}" required maxlength="254" placeholder="name@example.com"></label>
   <label>Пароль<div class="pass"><input name="password" type="password" autocomplete="${reg?'new-password':'current-password'}" placeholder="${reg?'От 12 символов':'Введите пароль'}" ${reg?'minlength="12"':''} required maxlength="128"><button type="button" class="viewpass" aria-label="Показать пароль">${icon('eye',19)}</button></div></label>
