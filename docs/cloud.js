@@ -3,7 +3,10 @@
 /* IndexedDB holds an encrypted snapshot and an unsent revision.
    Supabase sessions, the derived key and decrypted data live only in memory. */
 const Cloud=(()=>{
- let conflictingRevision;
+ let conflictingRevision,deviceKey=null;
+ const shortRoute='/functions/v1/short-login';
+ // The previous form required 12 UTF-16 code units. Keep existing credentials on the original route.
+ const short=pass=>pass.length<12;
  const origin='https://xpucrzqhhuypnwvhhdsv.supabase.co', publicKey='sb_publishable_PcG2sGY0yz4v0WTASipOng__oNacuyE';
  const encoder=new TextEncoder(),decoder=new TextDecoder(),vaultId='finansist-secure-v2';
  const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
@@ -14,8 +17,25 @@ const Cloud=(()=>{
  const setStatus=s=>{status=s;for(const e of document.querySelectorAll('[data-sync]')){e.textContent=s;e.toggleAttribute('data-ok',s==='Синхронизировано')}};
  const statusBar=()=>demo?'':`<button class="cloud-state" type="button" data-a="syncinfo"><i></i><span data-sync ${status==='Синхронизировано'?'data-ok':''}>${esc(status)}</span></button>`;
  async function derive(email,password,s){
-  const k=await crypto.subtle.importKey('raw',encoder.encode(email+'\n'+password),'PBKDF2',false,['deriveKey']);
+  const source=encoder.encode(email+'\n'+password);
+  const material=deviceKey?await crypto.subtle.sign('HMAC',deviceKey,source):source;
+  const k=await crypto.subtle.importKey('raw',material,'PBKDF2',false,['deriveKey']);
   return crypto.subtle.deriveKey({name:'PBKDF2',salt:s,iterations:600000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+ }
+ // Reserve a local attempt atomically across tabs. A successful unlock clears this window.
+ async function offlineAttempt(reset=false){
+  return new Promise((ok,fail)=>{
+   const tx=storage.transaction('ledger','readwrite'),s=tx.objectStore('ledger'),prior=s.get(vaultId);
+   let message=localError;
+   prior.onsuccess=()=>{
+    const row=prior.result;
+    if(!row||row.stamp!==stamp){tx.abort();return}
+    const now=Date.now(),recent=(row.attempts||[]).filter(t=>t>now-900000);
+    if(!reset&&recent.length>=5){message='Слишком много попыток. Войдите через интернет или повторите через 15 минут.';tx.abort();return}
+    row.attempts=reset?[]:[...recent,now];s.put(row,vaultId)
+   };
+   tx.oncomplete=()=>ok();tx.onabort=()=>fail(Error(message));
+  })
  }
  async function storeCache(state,oldRevision=null){
   const iv=random(12),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,encoder.encode(JSON.stringify(state)));
@@ -25,7 +45,7 @@ const Cloud=(()=>{
    let stale=false;
    orig.onsuccess=()=>{
     if((prior.result?.stamp||null)!==stamp||(oldRevision!==null&&orig.result?.revision!==oldRevision)){stale=true;tx.abort();return}
-    s.put({iv,salt,cipher,stamp:nextStamp},vaultId);
+    s.put({iv,salt,cipher,stamp:nextStamp,deviceKey},vaultId);
     if(legacy){for(const k of ['current','previous','beforeImport'])s.delete(k)}
    };
    tx.oncomplete=ok;
@@ -73,10 +93,10 @@ const Cloud=(()=>{
   inside.innerHTML=`<div class="auth-brand"><span class="wordmark"><img src="icon.svg" width="32" height="32" alt="Я">Мои финансы</span></div>
   ${off?'':`<div class="seg"><button type="button" data-mode="login" class="${reg?'':'on'}">Вход</button><button type="button" data-mode="signup" class="${reg?'on':''}">Регистрация</button></div>`}
   <h1>${Flora.img('login',29)}${off?'Вход без сети':reg?'Создать аккаунт':'Войти'}</h1>
-  <p class="hint">${esc(message||(off?'Введите почту и пароль последнего входа на этом устройстве.':reg?'Регистрация доступна только владельцу. На почту придёт письмо для подтверждения.':'Войдите, чтобы открыть счета, операции и долги.'))}</p>
+  <p class="hint">${esc(message||(off?'Введите почту и пароль последнего входа на этом устройстве.':reg?'Подтвердите почту владельца. Для защиты данных лучше выбрать длинный пароль.':'Впервые здесь? Выберите «Регистрация».'))}</p>
   <form id="loginForm"><label>Электронная почта<input type="email" name="email" autocomplete="username" autocapitalize="none" inputmode="email" value="${esc(email)}" required maxlength="254" placeholder="name@example.com"></label>
-  <label>Пароль<div class="pass"><input name="password" type="password" autocomplete="${reg?'new-password':'current-password'}" placeholder="${reg?'От 12 символов':'Введите пароль'}" ${reg?'minlength="12"':''} required maxlength="128"><button type="button" class="viewpass" aria-label="Показать пароль">${icon('eye',19)}</button></div></label>
-  ${reg?'<label>Повторите пароль<input name="again" type="password" autocomplete="new-password" required></label>':''}
+  <label>Пароль<div class="pass"><input name="password" type="password" autocomplete="${reg?'new-password':'current-password'}" placeholder="${reg?'От 4 символов':'Введите пароль'}" minlength="4" required maxlength="128"><button type="button" class="viewpass" aria-label="Показать пароль">${icon('eye',19)}</button></div></label>
+  ${reg?'<label>Повторите пароль<input name="again" type="password" autocomplete="new-password" minlength="4" maxlength="128" required></label>':''}
   <div class="error" role="alert"></div><button class="primary" type="submit">${reg?'Зарегистрироваться':off?'Открыть на устройстве':'Войти'} ${icon('next',17)}</button></form>
   ${off?'<button class="text wide" data-mode="login">Вернуться ко входу</button>':!reg&&stamp?'<button class="text wide" data-mode="offline">Войти без сети</button>':''}
   <div class="foot">${off?'После подключения войдите для синхронизации':'Доступ только для владельца'}</div>`;
@@ -91,6 +111,7 @@ const Cloud=(()=>{
   form.onsubmit=async e=>{
    e.preventDefault();if(entering)return;
    const email=form.elements.email.value.trim().toLowerCase(),pass=password.value;
+   if(Array.from(pass).length<4||!pass.trim())return error(Error('Введите хотя бы 4 символа. Можно использовать цифры.'));
    if(reg&&pass!==form.elements.again.value)return error(Error('Пароли не совпадают.'));
    if(reg&&encoder.encode(pass).length>72)return error(Error('Сократите пароль до 72 байт.'));
    entering=true;const b=form.querySelector('button.primary'),label=b.innerHTML;
@@ -100,25 +121,41 @@ const Cloud=(()=>{
      // Confirmation is followed by a fresh password login. No bearer token in redirect URLs.
      const challenge=new Uint8Array(await crypto.subtle.digest('SHA-256',random(32)));
      const code_challenge=btoa(String.fromCharCode(...challenge)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
-     await request('/auth/v1/signup?redirect_to='+encodeURIComponent(new URL('./',location.href).href),'POST',{email,password:pass,code_challenge,code_challenge_method:'s256'});
-     return gate('login','Откройте письмо и подтвердите почту. Затем вернитесь сюда и войдите с паролем. Если ссылка откроет пустую страницу, вернитесь к форме входа.',email)
+     const result=short(pass)
+      ?await request(shortRoute,'POST',{mode:'signup',email,password:pass,code_challenge})
+      :await request('/auth/v1/signup?redirect_to='+encodeURIComponent(new URL('./',location.href).href),'POST',{email,password:pass,code_challenge,code_challenge_method:'s256'});
+     return gate('login',result?.confirmed||result?.user?.email_confirmed_at?'Аккаунт создан. Введите пароль для входа.':'Подтвердите почту по ссылке из письма. Затем вернитесь сюда и войдите с тем же паролем.',email)
     }
     await unlock(email,pass,off);
    }catch(err){
-    token=null;key=null;active=false;
-    const codes={invalid_credentials:'Проверьте почту и пароль.',email_not_confirmed:'Сначала подтвердите почту по ссылке из письма.',user_already_exists:'Аккаунт уже создан. Выберите «Вход».',weak_password:'Используйте более сложный пароль.',email_address_not_authorized:'Для этого адреса недоступна отправка писем.',signup_disabled:'Регистрация отключена в Supabase.'};
-    const msg=err.status===429?'Слишком много попыток. Попробуйте позже.':codes[err.code]||(reg&&err.status?'Регистрация недоступна. Проверьте адрес владельца и настройки почты.':err.status?'Не удалось открыть данные в Supabase. Повторите вход.':err.name==='AbortError'||err instanceof TypeError?'Нет связи с сервером. Проверьте сеть.':err.message);
+    token=null;key=null;deviceKey=null;active=false;
+    const codes={
+     limit_wait:'Слишком много попыток. Повторите через 15 минут.',
+     limit_daily:'Достигнут лимит попыток за сутки. Повторите через 24 часа.',
+     invalid_input:'Проверьте почту и пароль. Введите от 4 символов.',
+     invalid_client:'Обновите приложение и попробуйте ещё раз.',
+     auth_unavailable:'Сервис входа временно недоступен. Повторите позже.',
+     owner_only:'Регистрация доступна только для почты владельца.',
+     invalid_credentials:'Проверьте почту и пароль. Если аккаунта ещё нет, выберите «Регистрация».',email_not_confirmed:'Сначала подтвердите почту по ссылке из письма.',user_already_exists:'Аккаунт уже создан. Выберите «Вход».',weak_password:'Используйте более сложный пароль.',email_address_not_authorized:'Для этого адреса недоступна отправка писем.',signup_disabled:'Регистрация отключена в Supabase.'};
+    const msg=codes[err.code]||(err.status===429?'Слишком много попыток. Попробуйте позже.':reg&&err.status?'Регистрация недоступна. Проверьте адрес владельца и настройки почты.':err.status?'Не удалось открыть данные в Supabase. Повторите вход.':err.name==='AbortError'||err instanceof TypeError?'Нет связи с сервером. Проверьте сеть.':err.message);
     error(Error(msg));b.disabled=false;b.innerHTML=label
    }finally{entering=false}
   }
  }
  async function unlock(email,password,off){
   if(!off){
-   token=await request('/auth/v1/token?grant_type=password','POST',{email,password});
+   token=short(password)
+    ?await request(shortRoute,'POST',{mode:'login',email,password})
+    :await request('/auth/v1/token?grant_type=password','POST',{email,password});
    if(!token?.user?.email_confirmed_at||!uuid(token.user.id)||token.user.email.toLowerCase()!==email)throw Error('Нужно подтвердить почту.');
   }
   legacy=false;const cached=await load(vaultId);
   stamp=cached?.stamp||null;salt=cached?.salt||random(16);
+  deviceKey=cached?.deviceKey||null;
+  if(off&&deviceKey)await offlineAttempt();
+  if(!off&&!cached&&short(password)){
+   deviceKey=await crypto.subtle.generateKey({name:'HMAC',hash:'SHA-256',length:256},false,['sign']);
+  }
   key=await derive(email,password,salt);
   let local=null,remote=null,oldRev=null;
   if(cached){
@@ -126,6 +163,7 @@ const Cloud=(()=>{
    catch{throw Error(off?'Неверная почта или пароль для этой копии.':'Локальная копия защищена другим паролем. Откройте её без сети со старым паролем и выгрузите JSON.')}
    if(!uuid(local.uid)||(token&&local.uid!==token.user.id))throw Error('Эта копия принадлежит другому аккаунту.');
   }else if(off)throw Error('Для первого входа нужен интернет.');
+  if(off&&deviceKey)await offlineAttempt(true);
   uid=token?.user.id||local.uid;
   if(!off)remote=await pull();
   if(!local){
@@ -219,7 +257,7 @@ const Cloud=(()=>{
   if(busy)return;
   if(running)await running;
   const access=token?.access_token;
-  active=false;token=null;key=null;db=personal=previous=importCopy=undo=null;
+  active=false;token=null;key=null;deviceKey=null;db=personal=previous=importCopy=undo=null;
   demo=false;uid=null;filters={};opened=false;conflict=false;day='';
   gate('login',dirty?'Есть изменения на устройстве. Войдите снова, чтобы отправить их на сервер.':'Вы вышли из аккаунта.');
   if(access)request('/auth/v1/logout?scope=local','POST',undefined,access).catch(()=>{})
