@@ -1,9 +1,9 @@
 'use strict';
 
 /* IndexedDB holds an encrypted snapshot and an unsent revision.
-   Supabase sessions, the derived key and decrypted data live only in memory. */
+   Remembered sessions use a separate encrypted record. Passwords are never stored. */
 const Cloud=(()=>{
- let conflictingRevision,deviceKey=null;
+ let conflictingRevision,deviceKey=null,remembered=null,needsCheck=false;
  const shortRoute='/functions/v1/short-login';
  // The previous form required 12 UTF-16 code units. Keep existing credentials on the original route.
  const short=pass=>pass.length<12;
@@ -69,15 +69,44 @@ const Cloud=(()=>{
    return data
   }finally{clearTimeout(timer)}
  }
- async function ensureToken(){
-  if(!token)throw Object.assign(Error('Войдите снова'),{status:401});
-  if(Date.now()>token.expires_at*1000-60000){
-   refreshing??=request('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:token.refresh_token}).then(v=>{if(active&&v.user?.id===uid)token=v;else throw Error('Сеанс завершён')}).finally(()=>{refreshing=null});
-   await refreshing;
-  }
-  return token.access_token;
+
+ const invalidSession=e=>[401,403].includes(e.status)||['refresh_token_not_found','refresh_token_already_used','session_not_found','session_expired','user_not_found','user_banned','invalid_grant','bad_jwt'].includes(e.code);
+ async function ensureToken(force=false){
+  if(!token)throw Remember.expired();
+  if(refreshing)return refreshing;
+  if(!force&&!needsCheck&&Date.now()<token.expires_at*1000-60000)return token.access_token;
+  const before=token,owner=uid,session=remembered;
+  const check=user=>{if(!user?.email_confirmed_at||user.id!==owner)throw Remember.expired()};
+  const refresh=async pair=>{
+   let next;
+   try{next=await request('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:pair.refresh_token})}
+   catch(e){if(e.status===400)throw Remember.expired();throw e}
+   check(next?.user);return next;
+  };
+  const task=(async()=>{
+   let renew=force||Date.now()>=before.expires_at*1000-60000;
+   if(!renew&&needsCheck){
+    try{check(await request('/auth/v1/user','GET',undefined,before.access_token))}
+    catch(e){if(e.status===401&&e.code!=='session_missing')renew=true;else throw e}
+   }
+   const next=renew?(session?await Remember.rotate(session,owner,before,refresh):await refresh(before)):before;
+   if(token!==before||uid!==owner||session!==remembered)throw Remember.expired();
+   needsCheck=false;token=next;
+   return next.access_token;
+  })();
+  refreshing=task;
+  try{return await task}finally{if(refreshing===task)refreshing=null}
  }
- const rest=async(query='',method='GET',data)=>request('/rest/v1/finansist_ledger?select=revision,payload,updated_at,owner_id'+query,method,data,await ensureToken());
+ async function rest(query='',method='GET',data){
+  const access=await ensureToken();
+  const send=bearer=>request('/rest/v1/finansist_ledger?select=revision,payload,updated_at,owner_id'+query,method,data,bearer);
+  try{return await send(access)}
+  catch(e){
+   if(e.status!==401||!token)throw e;
+   return send(await ensureToken(true))
+  }
+ }
+
  async function pull(){
   const rows=await rest('&limit=1');
   if(!Array.isArray(rows))throw Error('Не удалось получить данные');
@@ -97,6 +126,7 @@ const Cloud=(()=>{
   <form id="loginForm"><label>Электронная почта<input type="email" name="email" autocomplete="username" autocapitalize="none" inputmode="email" value="${esc(email)}" required maxlength="254" placeholder="name@example.com"></label>
   <label>Пароль<div class="pass"><input name="password" type="password" autocomplete="${reg?'new-password':'current-password'}" placeholder="${reg?'От 4 символов':'Введите пароль'}" minlength="4" required maxlength="128"><button type="button" class="viewpass" aria-label="Показать пароль">${icon('eye',19)}</button></div></label>
   ${reg?'<label>Повторите пароль<input name="again" type="password" autocomplete="new-password" minlength="4" maxlength="128" required></label>':''}
+  ${reg||off?'':'<label class="check remember"><input type="checkbox" name="remember" checked>Запомнить вход на этом устройстве</label>'}
   <div class="error" role="alert"></div><button class="primary" type="submit">${reg?'Зарегистрироваться':off?'Открыть на устройстве':'Войти'} ${icon('next',17)}</button></form>
   ${off?'<button class="text wide" data-mode="login">Вернуться ко входу</button>':!reg&&stamp?'<button class="text wide" data-mode="offline">Войти без сети</button>':''}
   <div class="foot">${off?'После подключения войдите для синхронизации':'Доступ только для владельца'}</div>`;
@@ -126,7 +156,7 @@ const Cloud=(()=>{
       :await request('/auth/v1/signup?redirect_to='+encodeURIComponent(new URL('./',location.href).href),'POST',{email,password:pass,code_challenge,code_challenge_method:'s256'});
      return gate('login',result?.confirmed||result?.user?.email_confirmed_at?'Аккаунт создан. Введите пароль для входа.':'Подтвердите почту по ссылке из письма. Затем вернитесь сюда и войдите с тем же паролем.',email)
     }
-    await unlock(email,pass,off);
+    await unlock(email,pass,off,!!form.elements.remember?.checked);
    }catch(err){
     token=null;key=null;deviceKey=null;active=false;
     const codes={
@@ -142,7 +172,14 @@ const Cloud=(()=>{
    }finally{entering=false}
   }
  }
- async function unlock(email,password,off){
+ async function openSnapshot(cached){
+  const decoded=await crypto.subtle.decrypt({name:'AES-GCM',iv:cached.iv},key,cached.cipher);
+  const local=JSON.parse(decoder.decode(decoded));
+  validate(local.current);
+  return local;
+ }
+ async function unlock(email,password,off,remember){
+  needsCheck=false;remembered=null;
   if(!off){
    token=short(password)
     ?await request(shortRoute,'POST',{mode:'login',email,password})
@@ -159,7 +196,7 @@ const Cloud=(()=>{
   key=await derive(email,password,salt);
   let local=null,remote=null,oldRev=null;
   if(cached){
-   try{local=JSON.parse(decoder.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:cached.iv},key,cached.cipher)));validate(local.current)}
+   try{local=await openSnapshot(cached)}
    catch{throw Error(off?'Неверная почта или пароль для этой копии.':'Локальная копия защищена другим паролем. Откройте её без сети со старым паролем и выгрузите JSON.')}
    if(!uuid(local.uid)||(token&&local.uid!==token.user.id))throw Error('Эта копия принадлежит другому аккаунту.');
   }else if(off)throw Error('Для первого входа нужен интернет.');
@@ -183,7 +220,18 @@ const Cloud=(()=>{
   }else{
    personal=remote||{...empty(),revision:id()};dirty=!remote;base=remote?.revision||null;
   }
-  if(!off)await storeCache(snapshot(),oldRev);
+  let failed=false;
+  if(!off){
+   await storeCache(snapshot(),oldRev);
+   if(remember){
+    try{remembered=await Remember.start(key,token,uid)}
+    catch{failed=true;await Remember.remove()}
+   }else await Remember.remove()
+  }
+  openApp(off);
+  if(failed)notify('Вход не сохранён. При следующем запуске потребуется пароль.');
+ }
+ function openApp(off){
   db=personal;active=true;demo=false;document.body.classList.remove('auth');modal.close();inside.replaceChildren();
   setStatus(off?'Локальная копия · войдите для синхронизации':conflict?'Две версии · выберите данные':'Синхронизация…');
   go('home');
@@ -191,17 +239,20 @@ const Cloud=(()=>{
  }
  async function saveLocal(next,backup){
   if(!active||conflict)throw Error('Сначала разрешите конфликт версий в настройках.');
-  const startRevision=db.revision;
+  const startRevision=db.revision,owner=uid;
   if(running)await running;
   if(!active||conflict||personal.revision!==startRevision)throw Error('Данные изменились. Откройте запись заново.');
   const copy=backup?personal:importCopy;
   await storeCache(snapshot({current:next,previous:personal,importCopy:copy,dirty:true}));
+  if(!active||owner!==uid)throw Remember.expired();
   previous=personal;importCopy=copy;personal=next;dirty=true;
   setStatus('Сохранено на устройстве');
  }
  async function cycle(){
   if(!active||demo||conflict||busy)return;
   if(!token||!navigator.onLine){setStatus(!token?'Локальная копия · войдите для синхронизации':dirty?'Без сети · изменения на устройстве':'Нет сети · локальная копия');return}
+  const owner=uid,session=remembered;
+  const valid=()=>active&&owner===uid&&session===remembered;
   try{
    const local=personal;
    let remote;
@@ -209,22 +260,29 @@ const Cloud=(()=>{
     // Compare-and-swap. Never replace a revision we have not read.
     const body={revision:local.revision,payload:local};
     const rows=await rest(base?'&revision=eq.'+base:'',base?'PATCH':'POST',body).catch(e=>{if(e.status===409)return [];throw e});
+    if(!valid())return;
     if(!Array.isArray(rows))throw Error('Некорректный ответ');
     remote=rows.length?validate(rows[0].payload):await pull();
+    if(!valid())return;
     if(remote?.revision!==local.revision){conflict=true;conflictingRevision=remote?.revision||null;setStatus('Две версии · выберите данные');return}
     await storeCache(snapshot({base:local.revision,dirty:false}));base=local.revision;dirty=false;
    }else if(!modal.open){
     remote=await pull();
+    if(!valid())return;
     if(!remote){conflict=true;conflictingRevision=null;setStatus('Облачная копия недоступна');return}
     if(remote.revision!==base&&!busy&&!modal.open&&!demo){
      await storeCache(snapshot({current:remote,base:remote.revision,previous:local}));
+     if(!valid())return;
      previous=local;personal=remote;if(!demo)db=personal;base=remote.revision;undo=null;
      if(!demo)render()
     }
    }
+   if(!valid())return;
    onlineNeeded=false;setStatus('Синхронизировано')
   }catch(err){
-   if([401,403,400].includes(err.status)){onlineNeeded=true;setStatus('Войдите снова для синхронизации')}
+   if(!valid())return;
+   if(invalidSession(err)){await invalidate();return}
+   if(err.status===400){onlineNeeded=true;setStatus('Войдите снова для синхронизации')}
    else setStatus(err.message===localError?'Обновите вкладку':dirty?'Сохранено локально · повторить':'Нет связи · повторить')
   }
  }
@@ -243,6 +301,7 @@ const Cloud=(()=>{
   const chosen=useRemote?other:{...personal,revision:id()};
   const otherCopy=useRemote?personal:other;
   await storeCache(snapshot({current:chosen,base:other?.revision||null,dirty:!useRemote,importCopy:otherCopy}));
+  if(!active||existingUser!==uid)return;
   importCopy=otherCopy;db=personal=chosen;dirty=!useRemote;base=other?.revision||null;
   conflict=false;undo=null;go('home');sync()
  }
@@ -253,22 +312,73 @@ const Cloud=(()=>{
     `<p class="hint">При входе приложение загружает счета, операции, долги и план из Supabase. Изменения сначала сохраняются на устройстве и отправляются при доступе к сети.</p>`+
     (onlineNeeded?btn('signout','Войти заново','primary'):btn('sync','Проверить сейчас','primary'))+btn('export','Скачать копию JSON','secondary')))
  }
+
+ function lock(message){
+  active=false;token=null;key=null;deviceKey=null;remembered=null;needsCheck=false;
+  db=personal=previous=importCopy=undo=null;
+  demo=false;uid=null;filters={};opened=false;conflict=false;day='';
+  gate(navigator.onLine||!stamp?'login':'offline',message);
+ }
+ async function invalidate(){
+  const session=remembered;
+  lock('Сеанс завершён. Войдите снова. Данные на устройстве сохранены.');
+  if(session)await Remember.remove(session);
+ }
  async function logout(){
   if(busy)return;
-  if(running)await running;
-  const access=token?.access_token;
-  active=false;token=null;key=null;deviceKey=null;db=personal=previous=importCopy=undo=null;
-  demo=false;uid=null;filters={};opened=false;conflict=false;day='';
-  gate('login',dirty?'Есть изменения на устройстве. Войдите снова, чтобы отправить их на сервер.':'Вы вышли из аккаунта.');
-  if(access)request('/auth/v1/logout?scope=local','POST',undefined,access).catch(()=>{})
+  const session=remembered,access=token?.access_token;
+  if(session)await Remember.remove(session);
+  if(session!==remembered)return;
+  lock(dirty?'Есть изменения на устройстве. Войдите снова, чтобы отправить их на сервер.':'Вы вышли из аккаунта.');
+  if(access&&navigator.onLine)request('/auth/v1/logout?scope=local','POST',undefined,access).catch(()=>{})
+ }
+ async function restore(cached){
+  const saved=await Remember.read();
+  if(!saved)return false;
+  remembered=saved.session;
+  if(!cached||!uuid(saved.userId))throw Remember.expired();
+  stamp=cached.stamp;salt=cached.salt;deviceKey=cached.deviceKey||null;
+  uid=saved.userId;key=saved.key;token=saved.token;needsCheck=true;
+  const local=await openSnapshot(cached);
+  if(local.uid!==uid)throw Remember.expired();
+  if(navigator.onLine){
+   try{await ensureToken()}
+   catch(e){
+    // A temporary outage must not throw away the offline session.
+    if(invalidSession(e)||e.status&&e.status<500&&e.status!==429)throw e;
+   }
+  }
+  if(!await Remember.matches(saved.session)||remembered!==saved.session)throw Remember.expired();
+  personal=local.current;base=local.base;dirty=local.dirty;
+  previous=local.previous;importCopy=local.importCopy;onlineNeeded=false;
+  openApp(false);
+  return true;
+ }
+ async function resume(){
+  if(!active)return;
+  const current=remembered;
+  if(current&&!await Remember.matches(current)){
+   if(current===remembered)lock('Вход завершён в другой вкладке.');
+   return;
+  }
+  if(active&&!busy&&!demo)sync()
  }
  async function init(){
-  stamp=(await load(vaultId))?.stamp||null;
+  const cached=await load(vaultId);
+  stamp=cached?.stamp||null;
   modal.addEventListener('cancel',e=>{if(!active)e.preventDefault()});
-  gate(!navigator.onLine&&stamp?'offline':'login');
-  for(const n of ['online','offline','focus'])window.addEventListener(n,()=>{if(active&&!busy&&!demo)sync()});
-  setInterval(()=>{if(active&&!document.hidden&&!busy&&!demo&&!modal.open)sync()},60000)
+  Remember.onForget(session=>{
+   if(remembered===session)lock('Вход завершён в другой вкладке.')
+  });
+  try{
+   if(!await restore(cached))gate(!navigator.onLine&&stamp?'offline':'login')
+  }catch{await invalidate()}
+  for(const n of ['online','offline','focus'])window.addEventListener(n,resume);
+  window.addEventListener('pageshow',e=>{if(e.persisted)resume()});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)resume()});
+  setInterval(()=>{if(active&&!document.hidden&&!busy&&!demo&&!modal.open)resume()},60000)
  }
- return {init,saveLocal,sync,info,logout,resolve,statusBar,get active(){return active},get copy(){return importCopy},get pending(){return dirty}}
+
+ return {init,saveLocal,sync,info,logout,resolve,statusBar,get remembered(){return !!remembered},get active(){return active},get copy(){return importCopy},get pending(){return dirty}}
 })();
 

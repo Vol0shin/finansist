@@ -83,8 +83,11 @@ new Function('Deno','fetch',fs.readFileSync('backend/short-login.js','utf8'))(fa
   assert(await p.evaluate(async()=>{const vault=await load('finansist-secure-v2');return vault.deviceKey.extractable===false&&vault.cipher instanceof ArrayBuffer}));
   await p.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
   const other=await device();await other.submit('0472');await other.p.getByText('Синхронизировано',{exact:true}).waitFor();
-  await ctx.setOffline(true);await p.reload();await p.locator('#loginForm').waitFor();
   const calls=requests;
+  await ctx.setOffline(true);await p.reload();await p.waitForSelector('nav button');
+  await p.locator('[data-a=settings]').click();await p.locator('[data-a=signout]').click();
+  await p.locator('#loginForm').waitFor();
+  await p.reload();await p.locator('#loginForm').waitFor();
   await submit('1222');await err.filter({hasText:'Неверная'}).waitFor();
   await submit('0472');await p.waitForSelector('nav button');
   assert.equal(requests,calls);assert.deepEqual(errors,[]);

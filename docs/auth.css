@@ -13,3 +13,8 @@
 dialog .cloud-state{margin:0}
 @media(max-width:365px),(max-height:680px){.auth #inside{padding:18px}.auth-brand{margin-bottom:13px}.auth h1{margin-top:12px}.auth label{margin-top:10px}.auth-brand img{width:46px}}
 
+
+.auth label.remember{cursor:pointer;min-height:44px;margin:9px 0 0;color:#ddd5e7;font-size:14px;line-height:1.35;gap:10px}
+.auth label.remember input{flex:0 0 20px;width:20px;height:20px;min-height:20px;padding:0;margin:0;accent-color:#e72055}
+.auth .remember~button.primary{margin-top:8px}
+@media(max-width:365px){.auth label.remember{font-size:13px}}
