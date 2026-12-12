@@ -1,1 +1,69 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="26" fill="#ef273d"/><path fill="#fff" fill-rule="evenodd" d="M75 20H48C19 20 17 53 36 59L20 80H38L52 61H60V80H75ZM60 33V49H48C36 49 36 33 48 33Z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" role="img" aria-labelledby="name">
+ <title id="name">Я · Финансы</title>
+ <defs>
+  <linearGradient id="top" gradientUnits="userSpaceOnUse" x1="684" y1="202" x2="752" y2="406">
+   <stop stop-color="#7d0019"/><stop offset=".45" stop-color="#d60028"/><stop offset="1" stop-color="#ff1368"/>
+  </linearGradient>
+  <radialGradient id="crown" gradientUnits="userSpaceOnUse" cx="1043" cy="128" r="290">
+   <stop stop-color="#ff9292"/><stop offset=".43" stop-color="#fe292e"/><stop offset=".81" stop-color="#ff0019" stop-opacity=".8"/><stop offset="1" stop-color="#ff0019" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="bud" gradientUnits="userSpaceOnUse" x1="372" y1="178" x2="535" y2="367">
+   <stop stop-color="#ff7c89"/><stop offset=".22" stop-color="#ff2244"/><stop offset=".46" stop-color="#ff0d39"/><stop offset=".72" stop-color="#ff1d76"/><stop offset=".92" stop-color="#ff62bc"/><stop offset="1" stop-color="#ff0071"/>
+  </linearGradient>
+  <radialGradient id="blush" gradientUnits="userSpaceOnUse" cx="359" cy="472" r="231">
+   <stop stop-color="#89002d"/><stop offset=".63" stop-color="#eb0026" stop-opacity=".85"/><stop offset="1" stop-color="#ff1245" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="tip" gradientUnits="userSpaceOnUse" cx="788" cy="87" r="368">
+   <stop stop-color="#ff8693"/><stop offset=".25" stop-color="#ff0a21"/><stop offset=".6" stop-color="#ff2526" stop-opacity=".8"/><stop offset="1" stop-color="#ff042d" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="270" y1="639" x2="430" y2="456">
+   <stop stop-color="#ff0092"/><stop offset=".55" stop-color="#ff4e9a"/><stop offset="1" stop-color="#ff86aa"/>
+  </linearGradient>
+  <radialGradient id="wine" gradientUnits="userSpaceOnUse" cx="563" cy="647" r="338">
+   <stop stop-color="#640446"/><stop offset=".46" stop-color="#ac005a"/><stop offset=".76" stop-color="#f00086" stop-opacity=".74"/><stop offset="1" stop-color="#ff4080" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="curl" gradientUnits="userSpaceOnUse" x1="491" y1="582" x2="553" y2="753">
+   <stop stop-color="#ff81cf"/><stop offset=".21" stop-color="#ff0e9f"/><stop offset=".69" stop-color="#b40098"/><stop offset="1" stop-color="#64004b"/>
+  </linearGradient>
+  <radialGradient id="fold" gradientUnits="userSpaceOnUse" cx="610" cy="638" r="166">
+   <stop stop-color="#ff85ed"/><stop offset=".61" stop-color="#ef11b6"/><stop offset="1" stop-color="#840052"/>
+  </radialGradient>
+  <linearGradient id="leg" gradientUnits="userSpaceOnUse" x1="592" y1="829" x2="303" y2="1194">
+   <stop stop-color="#51002f"/><stop offset=".4" stop-color="#a000af"/><stop offset=".76" stop-color="#a636ff"/><stop offset="1" stop-color="#cf8bff"/>
+  </linearGradient>
+  <linearGradient id="heel" gradientUnits="userSpaceOnUse" x1="673" y1="673" x2="204" y2="1137">
+   <stop stop-color="#66012f"/><stop offset=".36" stop-color="#ef0083"/><stop offset=".6" stop-color="#f722d9"/><stop offset=".82" stop-color="#b424ff"/><stop offset="1" stop-color="#cb73ff"/>
+  </linearGradient>
+  <linearGradient id="stem" gradientUnits="userSpaceOnUse" x1="820" y1="304" x2="1068" y2="620">
+   <stop stop-color="#ff8b89"/><stop offset=".24" stop-color="#ff2e45"/><stop offset=".55" stop-color="#f90062"/><stop offset="1" stop-color="#ae004f"/>
+  </linearGradient>
+  <linearGradient id="shadow" gradientUnits="userSpaceOnUse" x1="980" y1="127" x2="777" y2="902">
+   <stop stop-color="#ea000a"/><stop offset=".36" stop-color="#ed0020" stop-opacity="0"/><stop offset=".6" stop-color="#d5004b" stop-opacity=".12"/><stop offset="1" stop-color="#6f0061"/>
+  </linearGradient>
+  <linearGradient id="base" gradientUnits="userSpaceOnUse" x1="943" y1="518" x2="785" y2="1123">
+   <stop stop-color="#ff1987"/><stop offset=".35" stop-color="#de00b2"/><stop offset=".73" stop-color="#8d00b7"/><stop offset="1" stop-color="#aa26fd"/>
+  </linearGradient>
+  <radialGradient id="light" gradientUnits="userSpaceOnUse" cx="1073" cy="1091" r="360">
+   <stop stop-color="#d397ff"/><stop offset=".47" stop-color="#ab4bff" stop-opacity=".85"/><stop offset="1" stop-color="#b534fe" stop-opacity="0"/>
+  </radialGradient>
+  <path id="arch" d="M317 501Q364 207 659 208C802 209 782 130 918 158Q995 169 1044 122Q1017 246 866 408C772 402 733 327 613 330C475 333 426 455 477 540L441 628Z"/>
+  <path id="petal" d="M241 335C288 232 369 156 491 140C595 126 725 143 767 56C753 365 411 257 361 476C306 467 218 467 241 335Z"/>
+  <path id="left" d="M241 335C234 481 403 460 483 540Q537 579 579 586L340 695C237 639 175 480 241 335Z"/>
+  <path id="right" d="M741 985L745 657C748 272 978 354 1044 122Q1013 199 1015 293V505Q973 724 741 985Z"/>
+  <path id="foot" d="M741 985C745 773 976 704 1015 471V1174C946 1121 740 1191 741 985Z"/>
+ </defs>
+ <rect width="1254" height="1254" rx="296" fill="#08070c"/>
+ <g transform="translate(15 5)">
+  <path fill="url(#leg)" d="M157 1183C238 924 496 763 749 737L574 985C395 1217 300 1071 157 1183Z"/>
+  <path fill="url(#heel)" d="M157 1183C249 895 295 727 745 708L744 744C517 1044 440 772 157 1183Z"/>
+  <path fill="#9d001e" d="M764 330V553L885 332Z"/>
+  <use href="#arch" fill="url(#top)"/><use href="#arch" fill="url(#crown)"/>
+  <path fill="#e30022" d="M767 56Q811 275 636 274Z"/>
+  <use href="#petal" fill="url(#bud)"/><use href="#petal" fill="url(#blush)"/><use href="#petal" fill="url(#tip)"/>
+  <use href="#left" fill="url(#lip)"/><use href="#left" fill="url(#wine)"/>
+  <path fill="url(#curl)" d="M282 647C382 727 400 595 563 586C662 581 723 575 755 528L746 690C637 774 393 764 282 647Z"/>
+  <path fill="url(#fold)" d="M437 743C561 763 621 599 715 566Q745 552 756 523L746 699C674 752 582 717 500 748Z"/>
+  <use href="#right" fill="url(#stem)"/><use href="#right" fill="url(#shadow)"/>
+  <use href="#foot" fill="url(#base)"/><use href="#foot" fill="url(#light)"/>
+ </g>
+</svg>

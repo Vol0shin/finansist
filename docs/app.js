@@ -437,7 +437,7 @@ function operations(){
 function render(){
  const top={home:'Мои финансы',ops:'Операции',plan:'План',stats:'Аналитика'};
  $('#demo').innerHTML=demo?btn('demo','Демо · Вернуться к своим данным'):'';
- app.innerHTML=`<header>${page==='home'?'<img src="icon.svg" class="brand" alt="Я">':''}<div class="grow"><h1 class="${page==='home'?'logo':''}">${top[page]}</h1>${page==='home'?`<small>${monthName(month())}</small>`:''}</div>${roundBtn('hide',hidden?'hide':'eye','Скрыть или показать суммы')}${roundBtn('settings','gear','Настройки')}</header>`+
+ app.innerHTML=`<header>${page==='home'?'<img src="icon.svg?v=petal" class="brand" alt="Я">':''}<div class="grow"><h1 class="${page==='home'?'logo':''}">${top[page]}</h1>${page==='home'?`<small>${monthName(month())}</small>`:''}</div>${roundBtn('hide',hidden?'hide':'eye','Скрыть или показать суммы')}${roundBtn('settings','gear','Настройки')}</header>`+
  Cloud.statusBar()+({home,ops:operations,plan,stats})[page]();
  $('nav').innerHTML=Object.entries({home:'Главная',ops:'Операции',add:'Добавить',plan:'План',stats:'Аналитика'}).map(([k,t])=>k==='add'?btn('add',flower('add',54),'add','Добавить'):btn('goto:'+k,symbol(k,27)+t,page===k?'on':'')).join('');
  app.dataset.page=page;app.dataset.section=tab;
