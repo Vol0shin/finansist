@@ -27,16 +27,44 @@ function schedule(p,rate,payment,start,limit=1200){
 }
 const balance=(db,id)=>db.accounts.find(a=>a.id===id).base+sum(db.ops,o=>(o.account===id?effect(db,o):0)+(o.to===id?o.value:0));
 function effect(db,o){
-  if(o.kind==='up'||o.kind==='down')return 0;
+  if(o.separate||o.kind==='up'||o.kind==='down')return 0;
   if(o.debt)return (db.debts.find(d=>d.id===o.debt).out?-1:1)*(o.kind==='pay'?-1:1)*o.value;
   return o.kind==='in'?o.value:-o.value;
 }
 function amount(db,o,kind){
+  if(o.separate)return 0;
   if(o.kind===kind)return o.value;
-  return o.kind==='pay' && db.debts.find(d=>d.id===o.debt).out===(kind==='in')?o.fee:0;
+  return o.kind==='pay' && db.debts.find(d=>d.id===o.debt).out===(kind==='in')?paidFee(db,o):0;
 }
 function delta(o){return ['pay','down'].includes(o.kind)?-(o.value-o.fee):['borrow','up'].includes(o.kind)?o.value:0}
 const outstanding=(db,d,until='9999')=>d.base+sum(db.ops.filter(o=>o.debt===d.id&&o.date<=until),delta);
+// Old records always had monthly payments. A fixed surcharge is included in
+// the initial liability exactly once. It never increases the cash received.
+const cadence=d=>d.schedule??'monthly';
+const agreed=d=>d.original+(d.extra||0);
+function fixedCharge(principal,percent){
+ if(!Number.isFinite(percent)||percent<0||percent>999||Math.abs(percent*1000-round(percent*1000))>1e-7)
+  throw Error('Укажите процент от 0 до 999, до трёх знаков после запятой.');
+ return Number((BigInt(principal)*BigInt(round(percent*1000))+50000n)/100000n);
+}
+function debtHistory(db,d){
+ return db.ops.filter(o=>o.debt===d.id).reverse().sort((a,b)=>a.date.localeCompare(b.date)||Number(delta(b)>0)-Number(delta(a)>0));
+}
+// Principal first. Payments reduce the whole agreed amount. Only the part
+// actually paid toward a fixed charge is reported as interest, never twice.
+function paidFee(db,o){
+ if(o.kind!=='pay')return 0;
+ const d=db.debts.find(d=>d.id===o.debt);
+ if(!d.extra)return o.fee;
+ let left=d.base,feeLeft=Math.min(left,d.extra);
+ for(const t of debtHistory(db,d)){
+  left+=delta(t);
+  const remaining=Math.max(0,Math.min(feeLeft,left));
+  if(t.id===o.id)return feeLeft-remaining;
+  feeLeft=remaining;
+ }
+ return 0;
+}
 function reserved(db,a){
  return a.reserve+sum(db.plans.filter(b=>b.reserveAccount===a.id),b=>{
    const m=month(b.date);
@@ -69,7 +97,8 @@ function budget(db,m,kind){
 }
 function debtPlan(db,d){
  let p=outstanding(db,d);
- if(!p)return [];
+ if(!p||cadence(d)==='free')return [];
+ if(cadence(d)==='once')return [{date:d.due,name:d.name,left:p,kind:d.out?'in':'out',debt:d.id}];
  let k=Math.max(0,gap(d.due,today()));
  const projected=[];
  const paidThisMonth=db.ops.filter(o=>o.kind==='pay'&&o.debt===d.id&&month(o.date)===month());
@@ -136,12 +165,23 @@ function validate(db){
   if(b.gross)ok(b.kind==='in'&&b.dated&&money(b.gross)&&money(b.withheld)&&b.withheld>=0&&b.value===b.gross-b.withheld);
  }
  for(const d of db.debts){
-  ok(good(d.start)&&good(d.due)&&d.due>=d.start&&d.start<=today()&&(!d.goal||good(d.goal))&&money(d.original)&&d.original>0&&money(d.base)&&d.base>=0&&typeof d.out==='boolean'&&typeof d.loan==='boolean'&&Number.isFinite(d.rate)&&d.rate>=0&&d.rate<=999&&Number.isInteger(d.term)&&d.term>0&&d.term<=1200&&money(d.payment)&&d.payment>0);
+  const mode=cadence(d);
+  ok(['free','once','monthly'].includes(mode)&&good(d.start)&&d.start<=today()&&(!d.goal||good(d.goal))&&money(d.original)&&d.original>0&&money(d.base)&&d.base>=0&&typeof d.out==='boolean'&&typeof d.loan==='boolean'&&Number.isFinite(d.rate)&&d.rate>=0&&d.rate<=999);
+  ok(mode==='free'?d.due==='':good(d.due)&&d.due>=d.start);
+  ok(mode==='monthly'?Number.isInteger(d.term)&&d.term>0&&d.term<=1200&&money(d.payment)&&d.payment>0:!d.loan&&d.rate===0&&d.term===0&&d.payment===0);
+  ok(d.extra===undefined||money(d.extra)&&d.extra>=0&&money(agreed(d))&&(!d.extra||!d.loan&&!d.rate));
+  if(d.percent!=null)ok(!d.loan&&!d.rate&&d.extra===fixedCharge(d.original,d.percent));
+  if(d.opening!=null){
+   const initial=db.ops.find(o=>o.id===d.opening);
+   ok(initial&&initial.kind==='borrow'&&initial.debt===d.id&&initial.value===d.original&&initial.date===d.start&&d.base===(d.extra||0));
+  }
  }
  for(const o of db.ops){
   ok(good(o.date)&&o.date<=today()&&money(o.value)&&o.value>0&&money(o.fee)&&o.fee>=0&&o.fee<=o.value&&title(o.cat));
   ok(['out','in','move','borrow','pay','up','down'].includes(o.kind));
-  ok(['up','down'].includes(o.kind)?!o.account:db.accounts.some(a=>a.id===o.account));
+  ok(o.separate===undefined||typeof o.separate==='boolean');
+  if(o.separate)ok(['borrow','pay'].includes(o.kind)&&!o.account);
+  else ok(['up','down'].includes(o.kind)?!o.account:db.accounts.some(a=>a.id===o.account));
   ok(o.kind==='move'?o.to!==o.account&&db.accounts.some(a=>a.id===o.to):!o.to);
   ok(['borrow','pay','up','down'].includes(o.kind)?db.debts.some(d=>d.id===o.debt&&d.start<=o.date):!o.debt);
   ok(o.kind==='pay'||o.fee===0);
@@ -151,10 +191,11 @@ function validate(db){
  }
  for(const d of db.debts){
   let p=d.base;
-  for(const o of db.ops.filter(o=>o.debt===d.id).sort((a,b)=>a.date.localeCompare(b.date)||delta(b)-delta(a))){
+  for(const o of debtHistory(db,d)){
+   if(d.extra&&o.fee)throw Error('В истории есть платежи с годовыми процентами. Проверьте их перед сменой условий.');
    p+=delta(o);if(p<0)throw Error('Погашение больше остатка долга. Проверьте платёж и проценты.');
   }
  }
  return db;
 }
-if(typeof module!=='undefined')module.exports={annuity,schedule,shift,events,budget,validate,forecast,balance,amount,outstanding,today,month,liquid,debtPlan,reserved};
+if(typeof module!=='undefined')module.exports={annuity,schedule,shift,events,budget,validate,forecast,balance,amount,outstanding,today,month,liquid,debtPlan,reserved,agreed,fixedCharge,paidFee};

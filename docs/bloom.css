@@ -144,3 +144,17 @@ nav .add .flower{filter:drop-shadow(0 3px 10px #f71e575e)}
 @media(max-height:700px){.auth .auth-brand{height:91px;margin-bottom:13px}.auth .hint{font-size:13px}.auth h1{margin-top:12px}.auth label{margin-top:9px}.auth input,.auth .primary{min-height:45px}.auth .foot{padding:5px 0 0}.auth .primary{margin-top:13px}dialog .sheet-art{height:85px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media print{body{background:white}.flower,.head button{display:none}.box{background:none!important;color:black;box-shadow:none!important}}
+
+.debt-preview{background:radial-gradient(ellipse at 100% 0,#841b4c42,transparent 70%),linear-gradient(130deg,#271e31,#1b1524);border-radius:18px;box-shadow:var(--rim);margin-top:14px;padding:14px 16px;font-size:14px;color:#dfd7e8}
+.debt-preview .line{margin:0 0 8px;align-items:baseline}
+.debt-preview .line:last-child{margin-bottom:0}
+.debt-preview .line:has(.good){font-size:17px}
+.debt-preview small{display:block;line-height:1.45;color:#c1b6cf}
+.payment-choices{display:flex;gap:8px;margin:9px 0}
+.payment-choices button{flex:1;min-height:44px;background:#ffffff0b;box-shadow:var(--rim);border-radius:14px;font-size:14px}
+.payment-choices button:last-child{background:#9233aa33;color:#ecbfff}
+#cashEffect,#estimate{font-size:13px;line-height:1.45;padding:7px 0 0}
+#inside form:has(#agreement) .grid{gap:9px;align-items:end}
+#inside form:has(#agreement) .grid .line{font-size:14px;margin:0 0 15px}
+#inside:has(#agreement) .sheet-art{height:88px;margin-bottom:8px}
+#inside:has(#agreement) .sheet-art.credit .flower{width:72px;height:72px}
