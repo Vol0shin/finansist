@@ -56,6 +56,51 @@ module.exports=async function checkDebts({p,go,fill,synced,submit},device){
  const loanState=await state();
  assert.equal(loanState.left,1500000);assert.equal(loanState.plan,'monthly');assert(loanState.events>0);
  assert.equal(loanState.income,before.income);assert.equal(loanState.balance,before.balance);
+ const noSchedule=async()=>{
+  for(const key of ['payment','due','term','unit']){
+   const field=p.locator('dialog [name="'+key+'"]');
+   assert(await field.isHidden());assert(await field.isDisabled());
+  }
+ };
+ await click('editdebt');await p.locator('[name=unscheduled]').check();await noSchedule();
+ await snap('credit-free');await saved();
+ assert.deepEqual(await state(),{...before,left:1500000,events:0,plan:'free'});
+ assert.doesNotMatch(await p.locator('dialog').innerText(),/Ближайший платёж|Платёж в месяц/);
+ await click('pay');assert.equal(await p.locator('dialog [name=fee]').inputValue(),'0');
+ await fill('value','1000');await saved();
+ await click('editdebt');assert(await p.locator('[name=unscheduled]').isChecked());
+ await noSchedule();await p.locator('[name=unscheduled]').uncheck();
+ assert.equal(await p.locator('[name=rate]').inputValue(),'12');
+ await saved();assert.equal((await state()).left,1400000);assert((await state()).events>0);
+ await go('close');await go('newdebt');
+ await select('direction','other');await select('type','loan');await fill('rate','14');
+ await select('type','kubyshka');await fill('original','25000');await noSchedule();
+ for(const key of ['unscheduled','rate','goal','direction'])assert(await p.locator('dialog [name="'+key+'"]').isDisabled());
+ await snap('kub');await saved();await snap('kub-detail');
+ const kubState={...before,events:0,plan:'free',left:2500000};
+ assert.deepEqual(await state(),kubState);
+ assert.match(await p.locator('dialog').innerText(),/Кубышка/);
+ assert.doesNotMatch(await p.locator('dialog').innerText(),/Ближайший платёж|Платёж в месяц|Срок возврата/);
+ assert(await p.evaluate(()=>{const d=db.debts[0];return d.kubyshka&&!d.out&&!d.rate&&!d.due&&!d.goal&&!d.payment&&!d.term}));
+ await click('commission');await fill('value','300');await snap('commission');await saved();
+ assert.deepEqual(await state(),{...kubState,left:2530000});
+ await click('op');await select('chargeMode','paid');await saved();
+ assert.deepEqual(await state(),kubState);
+ await click('commission');await fill('value','150');await saved();
+ await click('pay');assert.equal(await p.locator('dialog [name=fee]').count(),0);
+ await fill('value','150');await saved();assert.deepEqual(await state(),kubState);
+ await click('adjust');await fill('value','20000');await saved();
+ assert.deepEqual(await state(),{...kubState,left:2000000});
+ await click('borrow');await fill('value','5000');await saved();
+ assert.deepEqual(await state(),kubState);
+ await click('editdebt');assert.equal(await p.locator('[name=type]').inputValue(),'kubyshka');
+ await noSchedule();await saved();assert.deepEqual(await state(),kubState);
+ const reloaded=await device();await reloaded.login();await reloaded.synced();
+ assert(await reloaded.p.evaluate(()=>{const d=db.debts[0];return d.kubyshka&&outstanding(db,d)===2500000&&debtPlan(db,d).length===0&&db.ops.filter(o=>o.commission).length===2}));
+ await reloaded.ctx.close();
+ await click('pay');await p.locator('#allPay').click();await saved();
+ assert.deepEqual(await state(),{...kubState,left:0});
+ console.log('PASS unscheduled credit, Кубышка, manual commissions, adjustments, sync and full repayment');
  await go('close');await go('goto:home');
  // Simulate an existing record created by the previous version with an
  // incorrect 115,000 receipt. Work entirely in this isolated mock ledger.

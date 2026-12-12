@@ -48,19 +48,26 @@ function fixedCharge(principal,percent){
  return Number((BigInt(principal)*BigInt(round(percent*1000))+50000n)/100000n);
 }
 function debtHistory(db,d){
- return db.ops.filter(o=>o.debt===d.id).reverse().sort((a,b)=>a.date.localeCompare(b.date)||Number(delta(b)>0)-Number(delta(a)>0));
+ // Opening balances precede repayments. For commissions and payments on the
+ // same day keep entry order, so a new charge cannot change an earlier payment.
+ const opening=o=>Number(delta(o)>0&&!o.commission);
+ return db.ops.filter(o=>o.debt===d.id).reverse().sort((a,b)=>a.date.localeCompare(b.date)||opening(b)-opening(a));
 }
-// Principal first. Payments reduce the whole agreed amount. Only the part
-// actually paid toward a fixed charge is reported as interest, never twice.
+// Only explicitly recorded commissions increase the debt. Settle them before
+// principal. A commission paid separately has value === fee and no debt delta.
+// The one-time premium on personal loans is still settled after principal.
 function paidFee(db,o){
  if(o.kind!=='pay')return 0;
  const d=db.debts.find(d=>d.id===o.debt);
- if(!d.extra)return o.fee;
- let left=d.base,feeLeft=Math.min(left,d.extra);
+ if(!d.extra&&!db.ops.some(t=>t.debt===d.id&&t.commission&&t.kind==='up'))return o.fee;
+ let left=d.base,feeLeft=Math.min(left,d.extra||0),commission=0;
  for(const t of debtHistory(db,d)){
   left+=delta(t);
-  const remaining=Math.max(0,Math.min(feeLeft,left));
-  if(t.id===o.id)return feeLeft-remaining;
+  if(t.commission&&t.kind==='up')commission+=t.value;
+  const settled=t.kind==='pay'?Math.min(commission,t.value-t.fee):0;
+  commission=Math.min(commission-settled,Math.max(0,left));
+  const remaining=Math.max(0,Math.min(feeLeft,left-commission));
+  if(t.id===o.id)return t.fee+settled+feeLeft-remaining;
   feeLeft=remaining;
  }
  return 0;
@@ -168,7 +175,9 @@ function validate(db){
   const mode=cadence(d);
   ok(['free','once','monthly'].includes(mode)&&good(d.start)&&d.start<=today()&&(!d.goal||good(d.goal))&&money(d.original)&&d.original>0&&money(d.base)&&d.base>=0&&typeof d.out==='boolean'&&typeof d.loan==='boolean'&&Number.isFinite(d.rate)&&d.rate>=0&&d.rate<=999);
   ok(mode==='free'?d.due==='':good(d.due)&&d.due>=d.start);
-  ok(mode==='monthly'?Number.isInteger(d.term)&&d.term>0&&d.term<=1200&&money(d.payment)&&d.payment>0:!d.loan&&d.rate===0&&d.term===0&&d.payment===0);
+  ok(mode==='monthly'?Number.isInteger(d.term)&&d.term>0&&d.term<=1200&&money(d.payment)&&d.payment>0:
+   d.term===0&&d.payment===0&&(d.loan?mode==='free':d.rate===0));
+  if(d.kubyshka!==undefined)ok(typeof d.kubyshka==='boolean'&&(!d.kubyshka||d.loan&&!d.out&&mode==='free'&&d.rate===0));
   ok(d.extra===undefined||money(d.extra)&&d.extra>=0&&money(agreed(d))&&(!d.extra||!d.loan&&!d.rate));
   if(d.percent!=null)ok(!d.loan&&!d.rate&&d.extra===fixedCharge(d.original,d.percent));
   if(d.opening!=null){
@@ -185,6 +194,7 @@ function validate(db){
   ok(o.kind==='move'?o.to!==o.account&&db.accounts.some(a=>a.id===o.to):!o.to);
   ok(['borrow','pay','up','down'].includes(o.kind)?db.debts.some(d=>d.id===o.debt&&d.start<=o.date):!o.debt);
   ok(o.kind==='pay'||o.fee===0);
+  if(o.commission!==undefined)ok(typeof o.commission==='boolean'&&(!o.commission||o.kind==='up'||o.kind==='pay'&&o.fee===o.value));
   if(o.debt)ok(typeof o.debt==='string');
   if(o.plan)ok(typeof o.plan==='string'&&typeof o.period==='string');
   if(o.plan)ok(good(o.period+'-01')&&events(db,o.period).some(b=>b.id===o.plan&&b.dated&&b.kind===o.kind&&b.cat===o.cat));

@@ -51,6 +51,56 @@ test('Malformed backups, invalid currency, duplicate entries and overpayment rej
 });
 const privateDebt={...loan,loan:false,original:10000000,base:11500000,extra:1500000,percent:15,rate:0,due:'',term:0,payment:0,schedule:'free'};
 const privatePayment={...op,fee:0,account:'',separate:true,value:3000000};
+const revolving={...loan,original:2500000,base:2500000,schedule:'free',term:0,payment:0,due:'',start:shift(today(),-2)};
+const kub={...revolving,kubyshka:true,rate:0};
+const charge={...op,id:'charge',kind:'up',commission:true,value:30000,account:'',fee:0};
+test('Unscheduled credit and Кубышка do not accrue or create calendar or forecast payments',()=>{
+ for(const d of [revolving,kub]){
+  const db=make();db.debts.push(d);validate(db);
+  assert.equal(outstanding(db,d,shift(today(),12)),2500000);
+  assert.deepEqual(debtPlan(db,d),[]);
+  assert(forecast(db,12).every(row=>row.v===100000));
+  assert.deepEqual(validate(JSON.parse(JSON.stringify(db))),db);
+  for(const changed of [{due:today()},{term:12},{payment:1},{schedule:'once',due:today()}]){
+   assert.throws(()=>validate({...db,debts:[{...d,...changed}]}));
+  }
+ }
+ for(const changed of [{rate:1},{out:true},{loan:false},{kubyshka:'1'},{schedule:'monthly',due:today(),term:12,payment:10000}]){
+  assert.throws(()=>validate({...make(),debts:[{...kub,...changed}]}));
+ }
+});
+test('A manual charge increases the debt once and only its paid portion is an expense',()=>{
+ const db=make();db.debts.push(kub);db.ops.push(charge);validate(db);
+ assert.equal(outstanding(db,kub),2530000);assert.equal(liquid(db),100000);
+ assert.equal(amount(db,charge,'out'),0);assert.equal(amount(db,charge,'in'),0);
+ const a={...op,fee:0,value:10000},b={...op,id:'second',fee:0,value:25000};
+ db.ops.unshift(a);db.ops.unshift(b);validate(db);
+ assert.equal(outstanding(db,kub),2495000);assert.equal(liquid(db),65000);
+ assert.equal(amount(db,a,'out'),10000);assert.equal(amount(db,b,'out'),20000);
+ assert.equal(amount(db,b,'in'),0);
+ assert.deepEqual(debtPlan(db,kub),[]);
+ const close={...privatePayment,id:'end',value:2495000};
+ db.ops.unshift(close);validate(db);
+ assert.equal(paidFee(db,close),0);assert.equal(outstanding(db,kub),0);
+ assert.deepEqual(validate(JSON.parse(JSON.stringify(db))),db);
+});
+test('An already paid commission never changes the balance owed',()=>{
+ for(const separate of [true,false]){
+  const db=make(),paid={...op,commission:true,account:separate?'':'a',separate,fee:op.value};
+  db.debts.push(kub);db.ops.push(paid);validate(db);
+  assert.equal(outstanding(db,kub),2500000);
+  assert.equal(liquid(db),separate?100000:94000);
+  assert.equal(amount(db,paid,'out'),separate?0:6000);assert.equal(paidFee(db,paid),6000);
+  assert.throws(()=>validate({...db,ops:[{...paid,fee:10}]}));
+  assert.throws(()=>validate({...db,ops:[{...charge,kind:'down'}]}));
+ }
+});
+test('A later commission does not retroactively reclassify a payment made earlier today',()=>{
+ const db=make(),earlier={...op,fee:0};
+ db.debts.push(kub);db.ops.push(earlier);db.ops.unshift(charge);validate(db);
+ assert.equal(paidFee(db,earlier),0);
+ assert.equal(outstanding(db,kub),kub.base-earlier.value+charge.value);
+});
 test('One-time premium is rounded once, including a half kopeck',()=>{
  assert.equal(fixedCharge(10000000,15),1500000);
  assert.equal(fixedCharge(10,15),2);

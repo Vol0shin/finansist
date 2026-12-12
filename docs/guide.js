@@ -3,7 +3,7 @@
 const groups=[
  ['Главная и операции','home','add','list','in','out','move'],
  ['Счета и накопления','wallet','reserve','target'],
- ['Долги и кредиты','debt','loan','pay','calc'],
+ ['Долги и кредиты','debt','loan','kubyshka','pay','calc'],
  ['Планирование','plan','budget','forecast','payin'],
  ['Аналитика и данные','stats','flows','reports','sync','login']
 ];

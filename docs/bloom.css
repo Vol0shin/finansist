@@ -158,3 +158,5 @@ nav .add .flower{filter:drop-shadow(0 3px 10px #f71e575e)}
 #inside form:has(#agreement) .grid .line{font-size:14px;margin:0 0 15px}
 #inside:has(#agreement) .sheet-art{height:88px;margin-bottom:8px}
 #inside:has(#agreement) .sheet-art.credit .flower{width:72px;height:72px}
+
+#inside .commission-action{margin-bottom:14px}
