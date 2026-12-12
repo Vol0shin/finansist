@@ -50,19 +50,10 @@ async function save(change,msg='Сохранено',backup=false){
  try{
  if(!demo){
  next.revision=id();
- await new Promise((resolve,reject)=>{
- const t=storage.transaction('ledger','readwrite'),s=t.objectStore('ledger'),r=s.get('current');
- let conflict=false;
- r.onsuccess=()=>{
- if(r.result?.revision!==db.revision){conflict=true;t.abort();return}
- if(backup)s.put(db,'beforeImport');
- s.put(db,'previous');s.put(next,'current')};
- t.oncomplete=resolve;t.onabort=()=>reject(Error(conflict?'Данные изменились в другой вкладке. Обновите страницу.':'Запись не удалась. Проверьте свободное место.'));
- });
- personal=next;
+ await Cloud.saveLocal(next,backup);
  }
  undo=db;db=next;modal.close();render();notify(msg,true);return true;
- }finally{busy=false}
+ }finally{busy=false;if(!demo&&Cloud.pending)Cloud.sync()}
 }
 function notify(msg,canUndo=false){
  clearTimeout(timer);const t=$('#toast');t.innerHTML=esc(msg)+(canUndo?` <button data-a="undo" style="color:#c31230;margin-left:10px">Отменить</button>`:'');
@@ -432,7 +423,7 @@ function render(){
  const top={home:'Мои финансы',ops:'Операции',plan:'План',stats:'Аналитика'};
  $('#demo').innerHTML=demo?btn('demo','Демо · Вернуться к своим данным'):'';
  app.innerHTML=`<header>${page==='home'?'<img src="icon.svg" class="brand" alt="Я">':''}<div class="grow"><h1 class="${page==='home'?'logo':''}">${top[page]}</h1>${page==='home'?`<small>${monthName(month())}</small>`:''}</div>${roundBtn('hide',hidden?'hide':'eye','Скрыть или показать суммы')}${roundBtn('settings','gear','Настройки')}</header>`+
- ({home,ops:operations,plan,stats})[page]();
+ Cloud.statusBar()+({home,ops:operations,plan,stats})[page]();
  $('nav').innerHTML=Object.entries({home:'Главная',ops:'Операции',add:'Добавить',plan:'План',stats:'Аналитика'}).map(([k,t])=>k==='add'?btn('add',icon('plus',27),'add','Добавить'):btn('goto:'+k,icon(k==='ops'?'list':k)+t,page===k?'on':'')).join('');
  art();
  if($('#search'))$('#search').oninput=e=>{filters.q=e.target.value;$('#results').innerHTML=operationList()};
@@ -462,17 +453,17 @@ function csv(){
  download('YA-'+period+'.csv','\uFEFF'+rows.map(r=>r.map(c=>'"'+String(c??'').replace(/^\s*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(';')).join('\r\n'),'text/csv')
 }
 async function settings(){
- const before=!demo&&await load('beforeImport');
+ const before=!demo&&Cloud.copy;
  show('Настройки',row('calc','calc','Калькулятор кредита','Сравнение платежей')+
  (demo?'<p class="hint">Демо работает в памяти. При выходе примеры сбросятся.</p>':
- head('Мои данные')+row('export','file','Скачать копию JSON','Все счета, долги и операции')+row('import','in','Загрузить копию','Из приложения «Я»')+`<input type="file" id="backup" accept="application/json,.json" hidden>`+
+ Cloud.statusBar()+row('syncinfo','move','Синхронизация','Supabase и это устройство')+head('Мои данные')+row('export','file','Скачать копию JSON','Все счета, долги и операции')+row('import','in','Загрузить копию','Из приложения «Я»')+`<input type="file" id="backup" accept="application/json,.json" hidden>`+
  (before?row('restore','clock','Вернуть данные до импорта'):'')+
- `<p class="hint">Данные хранятся в этом браузере без синхронизации. Очистка данных сайта удалит записи. Храните JSON в безопасном месте. Копия не зашифрована.</p>`)+
+ `<p class="hint">Данные хранятся в Supabase и в зашифрованной копии на устройстве. Перед очисткой браузера проверьте синхронизацию. Храните выгруженный JSON в безопасном месте, он не зашифрован.</p>`+btn('signout','Выйти из аккаунта','secondary')+``)+
  row('demo','stats',demo?'Выйти из демо':'Открыть демо','Отдельные вымышленные данные')+
  head('Звук операций')+field('Громкость · 0 отключает звук','volume',db.volume,'range','min="0" max="1" step="0.05"')+btn('volume','Сохранить громкость','secondary')+
  head('Установка')+(installed?btn('install','Установить на телефон','primary'):'')+
  `<p class="hint">В Chrome на Android откройте меню ⋮ → «Добавить на главный экран» → «Установить». В Safari выберите «Поделиться» → «На экран Домой». Начните учёт в установленном приложении.</p><p class="sub">${offline?'Готово к работе без сети':'Офлайн-копия ещё не готова. Оставьте страницу открытой при подключении к сети.'}</p>`+
- `<details><summary>Как вести учёт</summary><p class="hint">Задайте начальную сумму в счёте. В быстром вводе укажите «Метро 65» или «+3000 работа». Категория запомнится после сохранения. Для движения между своими счетами используйте перевод.</p><p class="hint">Старый долг заводите с остатком, новый — с зачислением. Для фактической оплаты выберите долг и внесите платёж. В режиме «Из операций» выберите существующий расход. Переводы и основной долг не входят в доходы и расходы.</p><p class="hint">Платежи вводятся вручную. Приложение не подключается к банкам. Прогноз и калькулятор показывают модель, не банковскую выписку. Для защиты данных используйте блокировку телефона.</p></details><div class="foot">Я · 1.0 · Только рубли</div>`);
+ `<details><summary>Как вести учёт</summary><p class="hint">Задайте начальную сумму в счёте. В быстром вводе укажите «Метро 65» или «+3000 работа». Категория запомнится после сохранения. Для движения между своими счетами используйте перевод.</p><p class="hint">Старый долг заводите с остатком, новый — с зачислением. Для фактической оплаты выберите долг и внесите платёж. В режиме «Из операций» выберите существующий расход. Переводы и основной долг не входят в доходы и расходы.</p><p class="hint">Платежи вводятся вручную. Приложение не подключается к банкам. Прогноз и калькулятор показывают модель, не банковскую выписку. Для защиты данных используйте блокировку телефона.</p></details><div class="foot">Я · 2.0 · Только рубли</div>`);
  if($('#backup'))$('#backup').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;
  try{confirmRestore(validate(JSON.parse(await file.text())))}catch{error(Error('Неверная копия. Текущие данные сохранены.'))}
@@ -488,6 +479,10 @@ async function act(action){
  const ev=()=>events(db,l).find(b=>b.id===k);
  switch(a){
  case 'close':return modal.close();
+ case 'syncinfo':return Cloud.info();
+ case 'sync':modal.close();await Cloud.sync();return Cloud.info();
+ case 'usecloud':case 'uselocal':return Cloud.resolve(a==='usecloud');
+ case 'signout':return Cloud.logout();
  case 'undo':if(undo){const v=undo;await save(x=>Object.assign(x,v),'Изменение отменено');undo=null;notify('Изменение отменено')}return;
  case 'hide':hidden=!hidden;break;
  case 'goto':return go(k);
@@ -538,12 +533,12 @@ async function act(action){
  if(k==='debts'&&db.ops.some(o=>o.debt===l))throw Error('Есть связанные операции. Чтобы сохранить историю, погасите долг или уточните остаток.');
  return show('Удалить запись?',`<p>${esc(item.name)}</p><p class="hint">${k==='plans'?'Связанные операции сохранятся. Будет удалена вся серия.':'Остатки пересчитаются.'}</p>`,()=>save(x=>{x[k]=x[k].filter(v=>v.id!==l);if(k==='plans')for(const o of x.ops)if(o.plan===l)o.plan=''},'Запись удалена'),'Удалить')
  }
- case 'demo':demo=!demo;db=demo?sample():personal;undo=null;opened=false;$('#toast').innerHTML='';return go('home');
+ case 'demo':if(busy)return;demo=!demo;db=demo?sample():personal;undo=null;opened=false;$('#toast').innerHTML='';return go('home');
  case 'settings':return settings();
  case 'volume':await save(x=>{x.volume=+$('[name=volume]').value});return sound('in');
  case 'export':if(!demo)download('YA-'+today()+'.json',JSON.stringify(db,null,2),'application/json');return;
  case 'import':return $('#backup')?.click();
- case 'restore':if(!demo)confirmRestore(validate(await load('beforeImport')));return;
+ case 'restore':if(!demo)confirmRestore(validate(Cloud.copy));return;
  case 'csv':if(!demo)csv();else notify('В демо выгрузка отключена');return;
  case 'report':if(demo)return notify('В демо выгрузка отключена');
  return download('YA-report-'+today()+'.json',JSON.stringify({date:today(),currency:'RUB',unit:'RUB',accounts:db.accounts.map(a=>({name:a.name,balance:balance(db,a.id)/100,reserved:reserved(db,a)/100})),debts:db.debts.map(d=>({name:d.name,direction:d.out?'Мне должны':'Я должен',left:outstanding(db,d)/100})),months:[...new Set(db.ops.map(o=>month(o.date)))].sort().map(m=>({month:m,income:totals('in',m)/100,expenses:totals('out',m)/100})),operations:db.ops.map(o=>({name:o.name,date:o.date,category:o.cat,kind:names[o.kind],value:o.value/100,interest:o.fee/100}))},null,2),'application/json');
@@ -554,19 +549,14 @@ async function act(action){
 }
 document.addEventListener('click',e=>{
  const button=e.target.closest('[data-a]');
- if(button){e.preventDefault();act(button.dataset.a).catch(error)}
- if(e.target===modal&&e.clientY<modal.getBoundingClientRect().top)modal.close()
+ if(button&&Cloud.active){e.preventDefault();act(button.dataset.a).catch(error)}
+ if(Cloud.active&&e.target===modal&&e.clientY<modal.getBoundingClientRect().top)modal.close()
 });
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installed=e});
 async function start(){
  try{
  storage=await connect();
- const current=await load(),prev=await load('previous');
- try{db=validate(current||prev||empty());if(!current)delete db.revision}catch{
- if(!prev)throw Error('Ошибка базы. Не удаляйте данные сайта.');
- db=validate(prev);db.revision=current?.revision;notify('Открыта предыдущая рабочая версия');
- }
- personal=db;render();
+ await Cloud.init();
  if('serviceWorker'in navigator){
  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{offline=true}).catch(()=>{offline=false});
  }

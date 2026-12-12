@@ -1,0 +1,15 @@
+.auth nav{display:none}.auth main{padding:0}.auth{padding:0;min-height:100dvh;background:#101012}
+.auth-bg{position:fixed;inset:0;background:radial-gradient(ellipse at 42% 0%,#621427,transparent 58%),linear-gradient(175deg,#190f12,#101012);overflow:hidden}
+.auth-bg:before,.auth-bg:after{content:"";position:absolute;left:calc(50% - 360px);top:-225px;width:760px;height:520px;transform:rotate(-30deg);border-radius:61% 39% 66% 34%;box-shadow:0 0 0 1px #ff3454,0 6px 0 #f52242,0 16px 0 #ca1933,0 29px 0 #a01028,0 49px 0 #6b1222;opacity:.5}
+.auth-bg:after{transform:rotate(15deg);top:-278px;left:calc(50% - 485px);opacity:.28}
+.auth dialog{margin:auto;max-height:calc(100dvh - 26px);border:1px solid #ffffff0f;border-radius:26px;width:min(410px,calc(100% - 26px));background:#1b1b1ffb;box-shadow:0 18px 50px #0005}
+.auth dialog::backdrop{background:transparent;backdrop-filter:none}
+.auth #inside{padding:24px}.auth-brand{display:flex;align-items:center;gap:14px;margin-bottom:24px}.auth-brand img{border-radius:17px}
+.auth h1{margin-top:22px;font-size:26px}.auth h2{font-size:21px}.auth .hint{font-size:14px;line-height:1.42;padding:7px 0 4px;min-height:45px}
+.auth label{margin-top:15px}.auth input{min-height:50px;border-radius:13px;background:#28282e}.auth .pass{position:relative}.auth .pass input{padding-right:49px}.auth .viewpass{position:absolute;top:3px;right:4px;width:44px;color:#bbbbc3}
+.auth .primary{margin:22px 0 6px;min-height:52px;font-size:16px;background:linear-gradient(115deg,#fc354c,#dc112b)}.auth .foot{font-size:12px;padding:9px 0 0}
+.cloud-state{display:flex;align-items:center;line-height:1.25;color:#b1b1bc;gap:6px;font-size:12px;font-weight:450;min-height:36px;margin:-12px 0 5px}
+.cloud-state i{width:6px;height:6px;border-radius:50%;background:#ff6170}.cloud-state:has(span[data-ok]) i{background:#78daba}
+dialog .cloud-state{margin:0}
+@media(max-width:365px),(max-height:680px){.auth #inside{padding:18px}.auth-brand{margin-bottom:13px}.auth h1{margin-top:12px}.auth label{margin-top:10px}.auth-brand img{width:46px}}
+

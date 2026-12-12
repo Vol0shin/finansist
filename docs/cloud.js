@@ -1,0 +1,236 @@
+'use strict';
+
+/* IndexedDB holds an encrypted snapshot and an unsent revision.
+   Supabase sessions, the derived key and decrypted data live only in memory. */
+const Cloud=(()=>{
+ let conflictingRevision;
+ const origin='https://xpucrzqhhuypnwvhhdsv.supabase.co', publicKey='sb_publishable_PcG2sGY0yz4v0WTASipOng__oNacuyE';
+ const encoder=new TextEncoder(),decoder=new TextDecoder(),vaultId='finansist-secure-v2';
+ const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v);
+ let token=null,key=null,salt,uid,base=null,stamp=null,previous,importCopy,dirty=false,active=false;
+ let running,again=false,refreshing,status='',conflict=false,entering=false,legacy=false,onlineNeeded=false;
+ const random=n=>crypto.getRandomValues(new Uint8Array(n));
+ const localError='В другой вкладке изменились данные. Войдите заново.';
+ const setStatus=s=>{status=s;for(const e of document.querySelectorAll('[data-sync]')){e.textContent=s;e.toggleAttribute('data-ok',s==='Синхронизировано')}};
+ const statusBar=()=>demo?'':`<button class="cloud-state" type="button" data-a="syncinfo"><i></i><span data-sync ${status==='Синхронизировано'?'data-ok':''}>${esc(status)}</span></button>`;
+ async function derive(email,password,s){
+  const k=await crypto.subtle.importKey('raw',encoder.encode(email+'\n'+password),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt:s,iterations:600000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+ }
+ async function storeCache(state,oldRevision=null){
+  const iv=random(12),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,encoder.encode(JSON.stringify(state)));
+  const nextStamp=id();
+  await new Promise((ok,fail)=>{
+   const tx=storage.transaction('ledger','readwrite'),s=tx.objectStore('ledger'),prior=s.get(vaultId),orig=s.get('current');
+   let stale=false;
+   orig.onsuccess=()=>{
+    if((prior.result?.stamp||null)!==stamp||(oldRevision!==null&&orig.result?.revision!==oldRevision)){stale=true;tx.abort();return}
+    s.put({iv,salt,cipher,stamp:nextStamp},vaultId);
+    if(legacy){for(const k of ['current','previous','beforeImport'])s.delete(k)}
+   };
+   tx.oncomplete=ok;
+   tx.onabort=()=>fail(Error(stale?localError:'Не удалось сохранить данные на устройстве. Проверьте свободное место.'));
+  });
+  stamp=nextStamp;legacy=false;
+ }
+ const snapshot=(overrides={})=>({uid,current:personal,base,dirty,previous,importCopy,...overrides});
+ async function request(url,method='GET',body,bearer){
+  const headers={apikey:publicKey,'Content-Type':'application/json'};
+  if(bearer)headers.Authorization='Bearer '+bearer;
+  if(url.startsWith('/rest/')&&method!=='GET')headers.Prefer='return=representation';
+  const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000);
+  try{
+   const response=await fetch(origin+url,{method,headers,body:body?JSON.stringify(body):undefined,signal:c.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+   const data=await response.json().catch(()=>null);
+   if(!response.ok){
+    const err=Error('Запрос отклонён. Проверьте подключение и повторите.');
+    err.code=data?.error_code||data?.code;err.status=response.status;throw err
+   }
+   return data
+  }finally{clearTimeout(timer)}
+ }
+ async function ensureToken(){
+  if(!token)throw Object.assign(Error('Войдите снова'),{status:401});
+  if(Date.now()>token.expires_at*1000-60000){
+   refreshing??=request('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:token.refresh_token}).then(v=>{if(active&&v.user?.id===uid)token=v;else throw Error('Сеанс завершён')}).finally(()=>{refreshing=null});
+   await refreshing;
+  }
+  return token.access_token;
+ }
+ const rest=async(query='',method='GET',data)=>request('/rest/v1/finansist_ledger?select=revision,payload,updated_at,owner_id'+query,method,data,await ensureToken());
+ async function pull(){
+  const rows=await rest('&limit=1');
+  if(!Array.isArray(rows))throw Error('Не удалось получить данные');
+  const r=rows[0];if(!r)return null;
+  if(!uuid(r.revision)||r.revision!==r.payload?.revision||r.owner_id!==uid)throw Error('Версия данных не совпадает');
+  return validate(r.payload)
+ }
+ function gate(mode='login',message='',email=''){
+  const reg=mode==='signup',off=mode==='offline';
+  document.body.classList.add('auth');
+  app.innerHTML='<div class="auth-bg"></div>';$('nav').innerHTML='';$('#demo').innerHTML='';$('#toast').textContent='';
+  inside.oninput=null;
+  inside.innerHTML=`<div class="auth-brand"><img src="icon.svg" width="56" alt="Я"><div><h2>Мои финансы</h2><small>Личный кабинет</small></div></div>
+  ${off?'':`<div class="seg"><button type="button" data-mode="login" class="${reg?'':'on'}">Вход</button><button type="button" data-mode="signup" class="${reg?'on':''}">Регистрация</button></div>`}
+  <h1>${off?'Вход без сети':reg?'Создать аккаунт':'Войти'}</h1>
+  <p class="hint">${esc(message||(off?'Введите почту и пароль последнего входа на этом устройстве.':reg?'Регистрация доступна только владельцу. На почту придёт письмо для подтверждения.':'Войдите, чтобы открыть счета, операции и долги.'))}</p>
+  <form id="loginForm"><label>Электронная почта<input type="email" name="email" autocomplete="username" autocapitalize="none" inputmode="email" value="${esc(email)}" required maxlength="254" placeholder="name@example.com"></label>
+  <label>Пароль<div class="pass"><input name="password" type="password" autocomplete="${reg?'new-password':'current-password'}" placeholder="${reg?'От 12 символов':'Введите пароль'}" ${reg?'minlength="12"':''} required maxlength="128"><button type="button" class="viewpass" aria-label="Показать пароль">${icon('eye',19)}</button></div></label>
+  ${reg?'<label>Повторите пароль<input name="again" type="password" autocomplete="new-password" required></label>':''}
+  <div class="error" role="alert"></div><button class="primary" type="submit">${reg?'Зарегистрироваться':off?'Открыть на устройстве':'Войти'} ${icon('next',17)}</button></form>
+  ${off?'<button class="text wide" data-mode="login">Вернуться ко входу</button>':!reg&&stamp?'<button class="text wide" data-mode="offline">Войти без сети</button>':''}
+  <div class="foot">${off?'После подключения войдите для синхронизации':'Доступ только для владельца'}</div>`;
+  if(!modal.open)modal.showModal();modal.scrollTop=0;
+  const form=$('#loginForm'),password=form.elements.password;
+  for(const b of inside.querySelectorAll('[data-mode]'))b.onclick=()=>{if(!entering)gate(b.dataset.mode,'',form.elements.email.value)};
+  $('.viewpass').onclick=e=>{
+   e.preventDefault();password.type=password.type==='text'?'password':'text';
+   e.currentTarget.setAttribute('aria-label',password.type==='text'?'Скрыть пароль':'Показать пароль');
+   e.currentTarget.innerHTML=icon(password.type==='text'?'hide':'eye',19)
+  };
+  form.onsubmit=async e=>{
+   e.preventDefault();if(entering)return;
+   const email=form.elements.email.value.trim().toLowerCase(),pass=password.value;
+   if(reg&&pass!==form.elements.again.value)return error(Error('Пароли не совпадают.'));
+   if(reg&&encoder.encode(pass).length>72)return error(Error('Сократите пароль до 72 байт.'));
+   entering=true;const b=form.querySelector('button.primary'),label=b.innerHTML;
+   $('.error').textContent='';b.disabled=true;b.textContent='Подождите…';
+   try{
+    if(reg){
+     // Confirmation is followed by a fresh password login. No bearer token in redirect URLs.
+     const challenge=new Uint8Array(await crypto.subtle.digest('SHA-256',random(32)));
+     const code_challenge=btoa(String.fromCharCode(...challenge)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+     await request('/auth/v1/signup?redirect_to='+encodeURIComponent(new URL('./',location.href).href),'POST',{email,password:pass,code_challenge,code_challenge_method:'s256'});
+     return gate('login','Откройте письмо и подтвердите почту. Затем вернитесь сюда и войдите с паролем. Если ссылка откроет пустую страницу, вернитесь к форме входа.',email)
+    }
+    await unlock(email,pass,off);
+   }catch(err){
+    token=null;key=null;active=false;
+    const codes={invalid_credentials:'Проверьте почту и пароль.',email_not_confirmed:'Сначала подтвердите почту по ссылке из письма.',user_already_exists:'Аккаунт уже создан. Выберите «Вход».',weak_password:'Используйте более сложный пароль.',email_address_not_authorized:'Для этого адреса недоступна отправка писем.',signup_disabled:'Регистрация отключена в Supabase.'};
+    const msg=err.status===429?'Слишком много попыток. Попробуйте позже.':codes[err.code]||(reg&&err.status?'Регистрация недоступна. Проверьте адрес владельца и настройки почты.':err.status?'Не удалось открыть данные в Supabase. Повторите вход.':err.name==='AbortError'||err instanceof TypeError?'Нет связи с сервером. Проверьте сеть.':err.message);
+    error(Error(msg));b.disabled=false;b.innerHTML=label
+   }finally{entering=false}
+  }
+ }
+ async function unlock(email,password,off){
+  if(!off){
+   token=await request('/auth/v1/token?grant_type=password','POST',{email,password});
+   if(!token?.user?.email_confirmed_at||!uuid(token.user.id)||token.user.email.toLowerCase()!==email)throw Error('Нужно подтвердить почту.');
+  }
+  legacy=false;const cached=await load(vaultId);
+  stamp=cached?.stamp||null;salt=cached?.salt||random(16);
+  key=await derive(email,password,salt);
+  let local=null,remote=null,oldRev=null;
+  if(cached){
+   try{local=JSON.parse(decoder.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:cached.iv},key,cached.cipher)));validate(local.current)}
+   catch{throw Error(off?'Неверная почта или пароль для этой копии.':'Локальная копия защищена другим паролем. Откройте её без сети со старым паролем и выгрузите JSON.')}
+   if(!uuid(local.uid)||(token&&local.uid!==token.user.id))throw Error('Эта копия принадлежит другому аккаунту.');
+  }else if(off)throw Error('Для первого входа нужен интернет.');
+  uid=token?.user.id||local.uid;
+  if(!off)remote=await pull();
+  if(!local){
+   const old=await load(),prev=await load('previous');
+   if(old||prev){
+    let current;try{current=validate(old||prev)}catch{if(!prev)throw Error('Не удалось прочитать старые данные. Не очищайте браузер.');current=validate(prev)}
+    legacy=true;oldRev=old?.revision??null;
+    local={current:{...current,revision:uuid(current.revision)?current.revision:id()},base:null,dirty:true,previous:prev,importCopy:await load('beforeImport')}
+   }
+  }
+  previous=local?.previous;importCopy=local?.importCopy;
+  conflict=false;onlineNeeded=off;
+  if(local&&(off||local.dirty||!remote)){
+   personal=local.current;base=local.base;dirty=local.dirty;
+   if(remote?.revision===personal.revision){dirty=false;base=personal.revision}
+   else if(!off&&((remote?.revision||null)!==base)){conflict=true;conflictingRevision=remote?.revision||null}
+  }else{
+   personal=remote||{...empty(),revision:id()};dirty=!remote;base=remote?.revision||null;
+  }
+  if(!off)await storeCache(snapshot(),oldRev);
+  db=personal;active=true;demo=false;document.body.classList.remove('auth');modal.close();inside.replaceChildren();
+  setStatus(off?'Локальная копия · войдите для синхронизации':conflict?'Две версии · выберите данные':'Синхронизация…');
+  go('home');
+  if(conflict)info();else if(!off)sync()
+ }
+ async function saveLocal(next,backup){
+  if(!active||conflict)throw Error('Сначала разрешите конфликт версий в настройках.');
+  const startRevision=db.revision;
+  if(running)await running;
+  if(!active||conflict||personal.revision!==startRevision)throw Error('Данные изменились. Откройте запись заново.');
+  const copy=backup?personal:importCopy;
+  await storeCache(snapshot({current:next,previous:personal,importCopy:copy,dirty:true}));
+  previous=personal;importCopy=copy;personal=next;dirty=true;
+  setStatus('Сохранено на устройстве');
+ }
+ async function cycle(){
+  if(!active||demo||conflict||busy)return;
+  if(!token||!navigator.onLine){setStatus(!token?'Локальная копия · войдите для синхронизации':dirty?'Без сети · изменения на устройстве':'Нет сети · локальная копия');return}
+  try{
+   const local=personal;
+   let remote;
+   if(dirty){
+    // Compare-and-swap. Never replace a revision we have not read.
+    const body={revision:local.revision,payload:local};
+    const rows=await rest(base?'&revision=eq.'+base:'',base?'PATCH':'POST',body).catch(e=>{if(e.status===409)return [];throw e});
+    if(!Array.isArray(rows))throw Error('Некорректный ответ');
+    remote=rows.length?validate(rows[0].payload):await pull();
+    if(remote?.revision!==local.revision){conflict=true;conflictingRevision=remote?.revision||null;setStatus('Две версии · выберите данные');return}
+    await storeCache(snapshot({base:local.revision,dirty:false}));base=local.revision;dirty=false;
+   }else if(!modal.open){
+    remote=await pull();
+    if(!remote){conflict=true;conflictingRevision=null;setStatus('Облачная копия недоступна');return}
+    if(remote.revision!==base&&!busy&&!modal.open&&!demo){
+     await storeCache(snapshot({current:remote,base:remote.revision,previous:local}));
+     previous=local;personal=remote;if(!demo)db=personal;base=remote.revision;undo=null;
+     if(!demo)render()
+    }
+   }
+   onlineNeeded=false;setStatus('Синхронизировано')
+  }catch(err){
+   if([401,403,400].includes(err.status)){onlineNeeded=true;setStatus('Войдите снова для синхронизации')}
+   else setStatus(err.message===localError?'Обновите вкладку':dirty?'Сохранено локально · повторить':'Нет связи · повторить')
+  }
+ }
+ function sync(){
+  if(running){again=true;return running}
+  running=cycle().finally(()=>{running=null;if(again){again=false;queueMicrotask(sync)}});
+  return running;
+ }
+ async function resolve(useRemote){
+  if(!active||!conflict||busy||running)return;
+  const existingUser=uid;
+  const other=await pull();
+  if(!active||existingUser!==uid||!conflict)return;
+  if(!other&&useRemote)throw Error('Облачная запись не найдена.');
+  if((other?.revision||null)!==conflictingRevision){conflictingRevision=other?.revision||null;throw Error('На сервере появилась другая версия. Проверьте выбор ещё раз.')}
+  const chosen=useRemote?other:{...personal,revision:id()};
+  const otherCopy=useRemote?personal:other;
+  await storeCache(snapshot({current:chosen,base:other?.revision||null,dirty:!useRemote,importCopy:otherCopy}));
+  importCopy=otherCopy;db=personal=chosen;dirty=!useRemote;base=other?.revision||null;
+  conflict=false;undo=null;go('home');sync()
+ }
+ function info(){
+  show('Синхронизация',`<p data-sync>${esc(status)}</p>`+
+   (conflict?`<p class="hint">Данные на устройстве и сервере отличаются. Скачайте местную копию перед выбором. Вторая версия останется в настройках как копия до импорта.</p>`+
+    btn('export','Скачать местную копию JSON','secondary')+btn('usecloud','Загрузить с сервера','primary')+btn('uselocal','Заменить серверную копию','danger'):
+    `<p class="hint">При входе приложение загружает счета, операции, долги и план из Supabase. Изменения сначала сохраняются на устройстве и отправляются при доступе к сети.</p>`+
+    (onlineNeeded?btn('signout','Войти заново','primary'):btn('sync','Проверить сейчас','primary'))+btn('export','Скачать копию JSON','secondary')))
+ }
+ async function logout(){
+  if(busy)return;
+  if(running)await running;
+  const access=token?.access_token;
+  active=false;token=null;key=null;db=personal=previous=importCopy=undo=null;
+  demo=false;uid=null;filters={};opened=false;conflict=false;day='';
+  gate('login',dirty?'Есть изменения на устройстве. Войдите снова, чтобы отправить их на сервер.':'Вы вышли из аккаунта.');
+  if(access)request('/auth/v1/logout?scope=local','POST',undefined,access).catch(()=>{})
+ }
+ async function init(){
+  stamp=(await load(vaultId))?.stamp||null;
+  modal.addEventListener('cancel',e=>{if(!active)e.preventDefault()});
+  gate(!navigator.onLine&&stamp?'offline':'login');
+  for(const n of ['online','offline','focus'])window.addEventListener(n,()=>{if(active&&!busy&&!demo)sync()});
+  setInterval(()=>{if(active&&!document.hidden&&!busy&&!demo&&!modal.open)sync()},60000)
+ }
+ return {init,saveLocal,sync,info,logout,resolve,statusBar,get active(){return active},get copy(){return importCopy},get pending(){return dirty}}
+})();
+
