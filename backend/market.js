@@ -40,10 +40,14 @@ Deno.serve(async req=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers});
  const board=new URL(req.url).searchParams.get('board');
  if(req.method!=='GET'||!['TQBR','TQOB','TQCB'].includes(board))return new Response(null,{status:400,headers});
+ const params=new URL(req.url).searchParams;
+ const query=(params.get('q')||'').trim();
+ const ids=params.get('ids')||'';
+ if((query||ids)&&(board!=='TQCB'||(query&&ids)||(query&&!/^[\p{L}\d .&()_-]{2,64}$/u.test(query))||(ids&&!/^[A-Z0-9]{12}(,[A-Z0-9]{12}){0,39}$/.test(ids))))return new Response(null,{status:400,headers});
  const market=board==='TQBR'?'shares':'bonds';
  const url='https://iss.moex.com/iss/engines/stock/markets/'+market+'/boards/'+board+'/securities.json?iss.meta=off&iss.only=securities,marketdata&securities.columns=SECID,SHORTNAME,PREVPRICE,PREVDATE,FACEVALUE,FACEUNIT,ACCRUEDINT&marketdata.columns=SECID,LAST,SYSTIME,UPDATETIME';
  const cached=cache.get(board);
- if(cached&&Date.now()-cached.at<60000)return Response.json(cached.data,{headers});
+ if(!query&&!ids&&cached&&Date.now()-cached.at<60000)return Response.json(cached.data,{headers});
  for(const timeout of (board==='TQCB'?[7500,10500]:[4500,8500])){
   // Trust the additional CA only on this fixed MOEX connection.
   const client=Deno.createHttpClient({caCerts:[root]});
@@ -56,7 +60,20 @@ Deno.serve(async req=>{
    };
    let data;
    if(board==='TQCB'){
-    let codes=["RU000A0JUAH8","RU000A0JX1S1","RU000A0JX5W4","RU000A0JXQ44","RU000A0JXZB2","RU000A0ZYG52","RU000A0ZYLG5","RU000A0ZYNY4","RU000A0ZYQY7"];
+    if(query||ids){
+     let codes=ids?ids.split(','):[];
+     if(query){
+      const result=await get('https://iss.moex.com/iss/securities.json?iss.meta=off&iss.only=securities&securities.columns=secid,isin,primary_boardid&is_trading=1&market=bonds&engine=stock&limit=100&q='+encodeURIComponent(query));
+      const table=result.securities;
+      const col=table.columns.findIndex(k=>k.toLowerCase()==='secid');
+      codes=[...new Set(table.data.map(r=>r[col]).filter(t=>/^[A-Z0-9]{12}$/.test(t)))].slice(0,40);
+     }
+     if(!codes.length)return Response.json({empty:true},{headers});
+     data=await get(url+'&securities='+codes.join(','));
+     if(!data.securities?.data?.length)return Response.json({empty:true},{headers});
+     return Response.json(data,{headers});
+    }
+    let codes=["RU000A10C5K9","RU000A10D3X6","RU000A10DTA2","RU000A1062M5","RU000A106XD7","RU000A108RQ7","RU000A10ABK5","RU000A10B1X2","RU000A10B933","RU000A10C5L7","RU000A10D3S6","RU000A10DTF1","RU000A10EC22","RU000A10EXW6","RU000A0JUAH8","RU000A0JX1S1","RU000A0JX5W4","RU000A0JXQ44","RU000A0JXZB2","RU000A0ZYG52","RU000A0ZYLG5","RU000A0ZYNY4","RU000A0ZYQY7"];
     if(timeout===7500){
      const index=await get('https://iss.moex.com/iss/statistics/engines/stock/markets/index/analytics/RUCBITR.json?iss.meta=off&iss.only=analytics&analytics.columns=ticker');
      const available=index.analytics.data.map(row=>row[0]).filter(t=>/^[A-Z0-9]{12}$/.test(t));

@@ -1,10 +1,29 @@
 'use strict';
 const boards={TQBR:'Акции',TQOB:'ОФЗ',TQCB:'Корпоративные облигации'};
 const favorites={TQBR:'LKOH:ЛУКОЙЛ,SBER:Сбербанк,SBERP:Сбербанк-п,GAZP:Газпром,ROSN:Роснефть,YDEX:Яндекс,T:Т-Технологии,GMKN:Норникель,NVTK:НОВАТЭК,PLZL:Полюс,MTSS:МТС,VTBR:ВТБ,MOEX:Мосбиржа,TATN:Татнефть,CHMF:Северсталь,ALRS:АЛРОСА,MGNT:Магнит,SNGS:Сургутнефтегаз,X5:Х5',TQOB:'SU26238RMFS4:ОФЗ 26238,SU26240RMFS0:ОФЗ 26240,SU26243RMFS4:ОФЗ 26243,SU26244RMFS2:ОФЗ 26244,SU26245RMFS9:ОФЗ 26245,SU26246RMFS7:ОФЗ 26246,SU26247RMFS5:ОФЗ 26247,SU26248RMFS3:ОФЗ 26248',TQCB:''};
+const seligdar={
+ "RU000A1062M5": "GOLD01",
+ "RU000A106XD7": "GOLD02",
+ "RU000A108RQ7": "GOLD03",
+ "RU000A10ABK5": "SILV01",
+ "RU000A10B1X2": "001P-02",
+ "RU000A10B933": "001P-03",
+ "RU000A10C5L7": "001P-04",
+ "RU000A10D3S6": "001P-06",
+ "RU000A10DTF1": "001P-08",
+ "RU000A10EC22": "001P-10",
+ "RU000A10EXW6": "001P-11",
+ "RU000A10C5K9": "001P-05",
+ "RU000A10D3X6": "001P-07",
+ "RU000A10DTA2": "001P-09"
+};
+const bondName=(ticker,name)=>seligdar[ticker]?'Селигдар · '+seligdar[ticker]:name;
+const normalizeBond=s=>s.toUpperCase().replaceAll('Р','P').replace(/[^A-ZА-ЯЁ0-9]/g,'');
 const catalog={},loading={},lastAttempt={};
 for(const [board,str] of Object.entries(favorites)){
  catalog[board]=new Map(str.split(',').filter(Boolean).map(pair=>{const [ticker,name]=pair.split(':');return [ticker,{ticker,name,board}]}));
 }
+for(const ticker of Object.keys(seligdar))catalog.TQCB.set(ticker,{ticker,board:'TQCB',name:bondName(ticker)});
 function unpack(table){
  return table.data.map(row=>Object.fromEntries(table.columns.map((k,i)=>[k,row[i]])));
 }
@@ -17,10 +36,19 @@ function parseBoard(board,json){
   const raw=prev?s.PREVPRICE:m.LAST;
   const price=raw>0&&(!bond||s.ACCRUEDINT!=null)?round(bond?raw*s.FACEVALUE+100*s.ACCRUEDINT:raw*100):0;
   const time=m?.UPDATETIME||m?.SYSTIME||'';
-  list.push({ticker:s.SECID,board,name:s.SHORTNAME||s.SECID,price,stamp:prev?'Пред. торги · '+(s.PREVDATE||''):'Биржа · '+time,at:Date.now()});
+  list.push({ticker:s.SECID,board,name:bondName(s.SECID,s.SHORTNAME||s.SECID),short:s.SHORTNAME,price,stamp:prev?'Пред. торги · '+(s.PREVDATE||''):'Биржа · '+time,at:Date.now()});
  }
  if(!list.length)throw Error('Нет данных');
  return list;
+}
+async function heldBonds(items){
+ const ids=items.map(h=>h.ticker);
+ for(let i=0;i<ids.length;i+=40){
+  const codes=ids.slice(i,i+40).join(',');
+  const json=await Cloud.market('TQCB',{ids:codes});
+  if(json.empty)throw Error('Нет котировок');
+  for(const q of parseBoard('TQCB',json))catalog.TQCB.set(q.ticker,q);
+ }
 }
 async function loadBoard(board,force=false){
  if(loading[board])return loading[board];
@@ -84,7 +112,7 @@ async function refreshPortfolio(force=false){
  if(!list.length||!force&&list.every(h=>fresh(h)&&h.price===quote(h).price)&&db.snapshots?.at(-1)?.date===today())return;
  updating=true;render();
  try{
-  const results=await Promise.allSettled([...new Set(list.map(h=>h.board))].map(b=>loadBoard(b,force)));
+  const results=await Promise.allSettled([...new Set(list.map(h=>h.board))].map(b=>b==='TQCB'&&!demo?heldBonds(list.filter(h=>h.board===b)):loadBoard(b,force)));
   if(db!==original||!Cloud.active||modal.open)return;
   if(results.some(r=>r.status==='rejected')){
    const missing=[...new Set(list.map(h=>h.board))].filter((b,i)=>results[i].status==='rejected');
@@ -98,7 +126,7 @@ async function refreshPortfolio(force=false){
 }
 function holdingForm(h){
  show(h?'Изменить позицию':'Добавить в портфель',select('Вид бумаги','board',Object.entries(boards),h?.board)+
- field('Название или тикер','ticker',h?.ticker,'text','required placeholder="Например, ЛУКОЙЛ" autocomplete="off"')+
+ field('Название, тикер или ISIN','ticker',h?.ticker,'text','required placeholder="Например, ЛУКОЙЛ" autocomplete="off"')+
  '<div id="seclist" class="seclist"></div><div id="quoteHint" class="hint"></div>'+
  field('Количество, шт.','qty',h?.qty,'number','min="1" max="100000000" required')+
  cash('Средняя цена покупки за штуку','cost',h?.cost||null,false)+
@@ -114,6 +142,32 @@ function holdingForm(h){
   refreshPortfolio();
  },'Сохранить','in');
  const el=$('dialog form').elements;
+ let timer,version=0,remote=[],status='';
+ function search(){
+  clearTimeout(timer);
+  const token=++version,s=el.ticker.value.trim();
+  remote=[];status='';
+  if(el.board.value==='TQCB'&&!demo&&s.length>=2&&s.length<=64&&!catalog.TQCB.get(s.toUpperCase())?.price){
+   status='Ищу на Мосбирже…';
+   timer=setTimeout(async()=>{
+    if(!el.ticker.isConnected||token!==version)return;
+    try{
+     const code=s.toUpperCase();
+     const filter=/^[A-Z0-9]{12}$/.test(code)?{ids:code}:{q:s};
+     const data=await Cloud.market('TQCB',filter);
+     if(!el.ticker.isConnected||version!==token)return;
+     status='';
+     if(!data.empty){
+      if(data.securities.data.every(row=>!['SUR','RUB'].includes(row[data.securities.columns.indexOf('FACEUNIT')])))status='Выпуск не в рублях';
+      else remote=parseBoard('TQCB',data);
+      for(const q of remote)catalog.TQCB.set(q.ticker,q);
+     }
+    }catch{if(token!==version)return;status='Поиск на бирже недоступен. Попробуйте ещё раз.'}
+    results();
+   },400);
+  }
+  results();
+ }
  function find(b,s){
   const v=s.trim().toUpperCase();
   return catalog[b].get(v)||[...catalog[b].values()].find(q=>q.name.toUpperCase()===v)||(h?.board===b&&h.ticker===v?h:null);
@@ -121,12 +175,17 @@ function holdingForm(h){
  function results(){
   if(!el.board.isConnected)return;
   const b=el.board.value,s=el.ticker.value.trim().toUpperCase(),q=find(b,s);
-  const items=q?[q]:[...catalog[b].values()].filter(t=>(t.ticker+' '+t.name).toUpperCase().includes(s)).slice(0,30);
+  const needle=normalizeBond(s);
+  const matches=[...catalog[b].values()].filter(t=>[t.ticker,t.name,t.short||'',seligdar[t.ticker]?'SELIGDAR':''].some(v=>normalizeBond(v).includes(needle)));
+  const items=q?[q]:[...new Map([...remote,...matches].map(t=>[t.ticker,t])).values()].slice(0,60);
   $('#seclist').innerHTML=items.map(t=>btn('pick:'+t.ticker,esc(t.name)+' <small>'+esc(t.ticker)+'</small>')).join('');
-  $('#quoteHint').textContent=q?.price?money(q.price)+' · '+q.stamp:loading[b]?'Загрузка с биржи…':items.length?'Выберите бумагу. Если цены нет, она появится после обновления.':'Нет совпадений или биржа недоступна.';
+  $('#quoteHint').textContent=q?.price?money(q.price)+' · '+q.stamp:status||(loading[b]?'Загрузка с биржи…':items.length?'Выберите выпуск из списка. Если цены нет, она появится после обновления.':b==='TQCB'?'Нет рублёвых выпусков на TQCB. Попробуйте ISIN или название эмитента.':'Нет совпадений или биржа недоступна.');
  }
- function open(){loadBoard(el.board.value).catch(()=>{}).finally(results);results()}
- el.board.onchange=()=>{el.ticker.value='';open()};el.ticker.oninput=results;open();
+ function open(){
+  el.ticker.placeholder=el.board.value==='TQCB'?'Селигдар или RU000A108RQ7':'Например, ЛУКОЙЛ';
+  loadBoard(el.board.value).catch(()=>{}).finally(results);search();
+ }
+ el.board.onchange=()=>{el.ticker.value='';open()};el.ticker.oninput=search;open();
 }
 setInterval(()=>{if(Cloud.active&&!modal.open&&!document.hidden){refreshPortfolio();renderAlerts()}},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Cloud.active){refreshPortfolio();renderAlerts()}});

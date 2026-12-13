@@ -32,5 +32,25 @@ module.exports=async({p,go,fill,synced,submit})=>{
  assert.equal(viaServer,2);assert.equal(direct,1);
  assert.equal(await p.evaluate(()=>parseBoard('TQOB',{securities:{columns:['SECID','SHORTNAME','FACEUNIT','FACEVALUE','ACCRUEDINT'],data:[['SU','ОФЗ','SUR',1000,25]]},marketdata:{columns:['SECID','LAST'],data:[['SU',95]]}})[0].price),97500);
  await p.screenshot({path:'work/portfolio.png'});
+ const requests=[];
+ await p.route('https://*.supabase.co/functions/v1/market**',r=>{
+  const params=new URL(r.request().url()).searchParams;
+  if(params.get('board')!=='TQCB')return r.fulfill({json:feed});
+  requests.push(params.toString());
+  const code='RU000TEST123';
+  const rows=params.get('q')==='Компания'||params.get('ids')===code?[[code,'Тест 01','SUR',1000,25]]:[['RU000A108RQ7','SELGOLD003','SUR',10089.56,132.13]];
+  return r.fulfill({json:{securities:{columns:feed.securities.columns,data:rows},marketdata:{columns:feed.marketdata.columns,data:[[rows[0][0],95,'12:35','12:20']]}}});
+ });
+ await go('holding');await choose('board','TQCB');await fill('ticker','Селигдар');
+ assert.equal(await p.locator('#seclist button').count(),14);
+ await fill('ticker','GOLD03');await p.locator('[data-a="pick:RU000A108RQ7"]').click();
+ assert.equal(await p.locator('dialog [name=ticker]').inputValue(),'RU000A108RQ7');
+ await fill('ticker','Компания');await p.locator('[data-a="pick:RU000TEST123"]').click();
+ await fill('qty',2);await save();
+ await p.evaluate(()=>catalog.TQCB.clear());
+ await go('quotes');await p.waitForFunction(()=>!updating);
+ assert(requests.some(r=>r.includes('ids=RU000TEST123')));
+ assert.equal(await p.evaluate(()=>catalog.TQCB.get('RU000TEST123').price),97500);
+ console.log('PASS 14 Seligdar issues, issuer search and saved corporate quotes outside default list');
  console.log('PASS running totals, one-offs, reminders, variable rate, portfolio + bonds');
 };

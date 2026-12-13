@@ -379,6 +379,6 @@ const Cloud=(()=>{
   setInterval(()=>{if(active&&!document.hidden&&!busy&&!demo&&!modal.open)resume()},60000)
  }
 
- return {market:async b=>request('/functions/v1/market?board='+encodeURIComponent(b),'GET',undefined,await ensureToken()),init,saveLocal,sync,info,logout,resolve,statusBar,get remembered(){return !!remembered},get active(){return active},get copy(){return importCopy},get pending(){return dirty}}
+ return {market:async (b,filter={})=>request('/functions/v1/market?'+new URLSearchParams({board:b,...filter}),'GET',undefined,await ensureToken()),init,saveLocal,sync,info,logout,resolve,statusBar,get remembered(){return !!remembered},get active(){return active},get copy(){return importCopy},get pending(){return dirty}}
 })();
 
