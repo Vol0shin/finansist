@@ -16,7 +16,8 @@ function parseBoard(board,json){
   if(bond&&(!['SUR','RUB'].includes(s.FACEUNIT)||!(s.FACEVALUE>0)))continue;
   const raw=prev?s.PREVPRICE:m.LAST;
   const price=raw>0&&(!bond||s.ACCRUEDINT!=null)?round(bond?raw*s.FACEVALUE+100*s.ACCRUEDINT:raw*100):0;
-  list.push({ticker:s.SECID,board,name:s.SHORTNAME||s.SECID,price,stamp:prev?'Пред. торги · '+(s.PREVDATE||''):'Биржа · '+(m.SYSTIME||m.UPDATETIME||''),at:Date.now()});
+  const time=m?.UPDATETIME||m?.SYSTIME||'';
+  list.push({ticker:s.SECID,board,name:s.SHORTNAME||s.SECID,price,stamp:prev?'Пред. торги · '+(s.PREVDATE||''):'Биржа · '+time,at:Date.now()});
  }
  if(!list.length)throw Error('Нет данных');
  return list;
@@ -30,11 +31,12 @@ async function loadBoard(board,force=false){
   const url='https://iss.moex.com/iss/engines/stock/markets/'+market+'/boards/'+board+'/securities.json?iss.meta=off&iss.only=securities,marketdata&securities.columns=SECID,SHORTNAME,PREVPRICE,PREVDATE,FACEVALUE,FACEUNIT,ACCRUEDINT&marketdata.columns=SECID,LAST,SYSTIME,UPDATETIME';
   let list;
   try{
-   const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)});
-   list=parseBoard(board,await response.json());
-  }catch{
-   if(demo||!Cloud.active)throw Error('Биржа недоступна');
+   if(demo||!Cloud.active)throw Error('Демо');
    list=parseBoard(board,await Cloud.market(board));
+  }catch{
+   const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)});
+   if(!response.ok)throw Error('Биржа недоступна');
+   list=parseBoard(board,await response.json());
   }
   for(const q of list)catalog[board].set(q.ticker,q);
  })().catch(e=>{lastAttempt[board]=0;throw e}).finally(()=>delete loading[board]);
@@ -84,7 +86,11 @@ async function refreshPortfolio(force=false){
  try{
   const results=await Promise.allSettled([...new Set(list.map(h=>h.board))].map(b=>loadBoard(b,force)));
   if(db!==original||!Cloud.active||modal.open)return;
-  if(results.some(r=>r.status==='rejected')){notify('Биржа недоступна. Сохранены последние цены.');return}
+  if(results.some(r=>r.status==='rejected')){
+   const missing=[...new Set(list.map(h=>h.board))].filter((b,i)=>results[i].status==='rejected');
+   notify('Нет свежих цен · '+missing.map(b=>boards[b]).join(', '));
+   return;
+  }
   if(list.every(fresh)&&(list.some(h=>quote(h).price!==h.price||quote(h).stamp!==h.stamp)||db.snapshots?.at(-1)?.date!==today())){
    await save(snapshot,'Котировки обновлены');
   }else if(force)notify(list.every(fresh)?'Цены проверены':'Не все цены доступны');

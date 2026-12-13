@@ -58,7 +58,7 @@ const Cloud=(()=>{
   const headers={apikey:publicKey,'Content-Type':'application/json'};
   if(bearer)headers.Authorization='Bearer '+bearer;
   if(url.startsWith('/rest/')&&method!=='GET')headers.Prefer='return=representation';
-  const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000);
+  const c=new AbortController(),timer=setTimeout(()=>c.abort(),url.startsWith('/functions/v1/market?')?35000:15000);
   try{
    const response=await fetch(origin+url,{method,headers,body:body?JSON.stringify(body):undefined,signal:c.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
    const data=await response.json().catch(()=>null);
