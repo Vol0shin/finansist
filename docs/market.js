@@ -83,7 +83,7 @@ function portfolio(){
  const history=(db.snapshots||[]).slice(-90);
  const pnl=full&&list.every(h=>h.cost);
  return '<div class="portfolio-grid"><div><section class="hero"><div class="sub">'+(full?'Стоимость портфеля':list.length?'Оценено позиций · '+priced.length+' из '+list.length:'Стоимость портфеля')+'</div><div class="big">'+(priced.length?money(total):'—')+'</div>'+
- (pnl?grid(metric('Вложено',money(basis)),metric('Изменение',money(diff)+' · '+(100*diff/basis).toFixed(1)+'%',diff<0?'red':'good')):'')+'</section>'+
+ (pnl?grid(metric('Вложено',money(basis)),metric('Изменение',money(diff)+(hidden?'':' · '+(100*diff/basis).toFixed(1)+'%'),diff<0?'red':'good')):'')+'</section>'+
  btn('holding','Добавить бумагу','primary')+
  (list.length?btn('quotes',updating?'Получаю цены…':'Обновить котировки','secondary'):'')+
  '<p class="hint">Мосбиржа · данные с задержкой. Обновление каждые 5 минут при открытом портфеле. Облигации учитываются с НКД.</p>'+
@@ -95,7 +95,7 @@ function portfolio(){
   const items=list.filter(h=>h.board===b);
   return items.length?box('<h3>'+boards[b]+'</h3>'+items.map(h=>{
    const q=quote(h);
-   return row('holding:'+h.id,b==='TQBR'?'in':'reserve',h.name,h.qty+' шт. × '+(q.price?money(q.price):'—'),q.price?money(worth(h)):'—')+'<small>'+esc(h.ticker+' · '+(q.price?(fresh(h)?'':'Сохранено · ')+q.stamp:'Нет цены'))+'</small>';
+   return row('holding:'+h.id,b==='TQBR'?'in':'reserve',h.name,(hidden?'••':h.qty)+' шт. × '+(q.price?money(q.price):'—'),q.price?money(worth(h)):'—')+'<small>'+esc(h.ticker+' · '+(q.price?(fresh(h)?'':'Сохранено · ')+q.stamp:'Нет цены'))+'</small>';
   }).join('')):'';
  }).join(''):box(blank('Добавьте акцию или облигацию. Например, ЛУКОЙЛ · LKOH.')))+'</div></div>';
 }
@@ -107,13 +107,13 @@ function snapshot(x){
  x.snapshots=[...(x.snapshots||[]).filter(p=>p.date!==today()),{date:today(),v:sum(x.holdings,worth)}].slice(-366);
 }
 async function refreshPortfolio(force=false){
- if(updating||!Cloud.active||page!=='portfolio'||document.hidden)return;
+ if(updating||!Cloud.active||page!=='portfolio'||document.hidden||modal.open)return;
  const original=db,list=db.holdings||[];
  if(!list.length||!force&&list.every(h=>fresh(h)&&h.price===quote(h).price)&&db.snapshots?.at(-1)?.date===today())return;
  updating=true;render();
  try{
   const results=await Promise.allSettled([...new Set(list.map(h=>h.board))].map(b=>b==='TQCB'&&!demo?heldBonds(list.filter(h=>h.board===b)):loadBoard(b,force)));
-  if(db!==original||!Cloud.active||modal.open)return;
+  if(db!==original||!Cloud.active||modal.open||page!=='portfolio')return;
   if(results.some(r=>r.status==='rejected')){
    const missing=[...new Set(list.map(h=>h.board))].filter((b,i)=>results[i].status==='rejected');
    notify('Нет свежих цен · '+missing.map(b=>boards[b]).join(', '));

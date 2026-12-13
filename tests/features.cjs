@@ -5,6 +5,24 @@ module.exports=async({p,go,fill,synced,submit})=>{
  const spent=()=>p.evaluate(()=>totals('out'));
  const initial=await spent();
  await go('close');await go('goto:home');
+ const before=await p.evaluate(()=>[liquid(db),totals('in')]);
+ assert.deepEqual(await p.locator('.actions button').allTextContents(),['Доход','Расход','Долг','Бумага']);
+ await p.locator('.actions [data-a="holding"]').click();await p.waitForSelector('[name=ticker]');await go('close');
+ await go('goal');await fill('name','Финансовая подушка');await fill('base','150000');await fill('apr','8');
+ assert.match(await p.locator('#interestEstimate').innerText(),/1\s?000/);await save();
+ const key=await p.evaluate(()=>db.accounts.find(savings).id);
+ assert.deepEqual(await p.evaluate(()=>[liquid(db),totals('in')]),before);
+ await go('account:'+key);await go('interest:'+key);await fill('value','950');await save();
+ assert.equal(await p.evaluate(()=>totals('in')),before[1]+95000);
+ assert.equal(await p.evaluate(key=>balance(db,key),key),15000000);
+ await go('account:'+key);await fill('base','150950');await save();
+ assert.equal(await p.evaluate(()=>totals('in')),before[1]+95000);
+ await go('monthly:in');await p.locator('#results .row').filter({hasText:'Финансовая подушка'}).first().click();
+ await p.locator('dialog [data-a^="delete:ops:"]').click();await save();
+ await go('goto:home');
+ assert.equal(await p.evaluate(key=>balance(db,key),key),15095000);
+ assert.deepEqual(await p.evaluate(()=>[liquid(db),totals('in')]),before);
+ if(process.env.SCREENSHOTS)await p.screenshot({path:'work/savings.png',fullPage:true});
  for(const [mode,amount,total] of [['running',10000,10000],['single',20000,30000],['running',15000,35000],['running',20000,40000]]){
   await go('tx:out');
   if(mode==='single')await fill('cat','Крупная покупка');else await choose('spending',mode);
@@ -13,6 +31,9 @@ module.exports=async({p,go,fill,synced,submit})=>{
  await go('tx:out');await choose('spending','subscription');await fill('service','Музыка');await fill('value','199');await fill('remind',await p.evaluate(()=>today()));await save();
  assert.match(await p.locator('#alerts').innerText(),/Музыка/);
  await p.locator('#alerts button').click();await save();assert.equal(await p.locator('#alerts').innerText(),'');
+ assert.deepEqual(await p.evaluate(()=>[liquid(db),totals('in')]),before);
+ assert.equal(await p.evaluate(key=>balance(db,key),key),15095000);
+ console.log('PASS independent account balances, savings, interest, deletion and quick actions');
  await p.evaluate(()=>detail(db.debts.find(d=>d.loan&&!d.kubyshka).id));
  await p.locator('dialog [data-a^="rates:"]').click();await fill('rate',17);await submit();await p.waitForSelector('dialog [data-a^="rates:"]');await synced();await go('close');
  assert.equal(await p.evaluate(()=>rateAt(db.debts.find(d=>d.loan&&!d.kubyshka))),17);

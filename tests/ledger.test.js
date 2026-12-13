@@ -4,6 +4,31 @@ const {annuity,schedule,shift,events,budget,validate,forecast,balance,amount,out
 const make=()=>({schema:1,currency:'RUB',volume:0,accounts:[{id:'a',name:'Карта',reserve:0,base:100000,goal:0,monthly:0,bank:''}],ops:[],debts:[],plans:[]});
 const {agreed,fixedCharge,paidFee}=require('../docs/ledger.js');
 const {rateAt,recount}=require('../docs/ledger.js');
+const {manualAccounts,savings,interestEstimate,indexFees}=require('../docs/ledger.js');
+test('Old balances survive transition, corrections and deletion without duplicating transfers',()=>{
+ const db=make();
+ db.accounts.push({...db.accounts[0],id:'b',base:0,goal:80000,monthly:2000});
+ const flow={kind:'in',name:'Оклад',id:'salary',cat:'Работа',account:'a',value:90000,fee:0,date:today()};
+ db.ops.push(flow,{...flow,id:'purchase',kind:'out',value:30000},{...flow,id:'transfer',kind:'move',to:'b',value:40000});
+ validate(db);assert.equal(balance(db,'a'),120000);assert.equal(balance(db,'b'),40000);
+ manualAccounts(db);manualAccounts(db);validate(db);
+ assert.equal(liquid(db),120000);assert.equal(balance(db,'b'),40000);assert(savings(db.accounts[1]));
+ db.ops.length=0;assert.equal(liquid(db),120000);assert.equal(balance(db,'b'),40000);
+ db.ops.push({...flow,value:40000},{...flow,id:'spent',kind:'out',account:'',value:80000});
+ validate(db);assert.equal(liquid(db),120000);assert.equal(forecast(db,2).at(-1).v,120000);
+ assert.deepEqual(validate(JSON.parse(JSON.stringify(db))),db);
+});
+test('Interest is an estimate, never an automatic receipt',()=>{
+ const db=make();manualAccounts(db);
+ db.accounts.push({...db.accounts[0],id:'save',savings:true,apr:8,base:15000000});
+ validate(db);assert.equal(liquid(db),100000);assert.equal(interestEstimate(15000000,8),100000);
+ assert.equal(interestEstimate(15000000,8,12),1200000);assert.equal(db.ops.length,0);
+ for(const apr of [-1,Infinity,'8',null]){db.accounts[1].apr=apr;assert.throws(()=>validate(db))}
+});
+test('Indexed payment fees match individual calculations',()=>{
+ const db=make();db.debts.push(kub);db.ops.push({...op,fee:0},charge);
+ const fees=db.ops.map(o=>paidFee(db,o));indexFees(db);assert.deepEqual(db.ops.map(o=>paidFee(db,o)),fees);
+});
 test('Rate steps apply only from the effective instalment',()=>{
  const rates=[{date:'2027-02-01',rate:24}];
  const s=schedule(100000,12,11000,'2027-01-01',1200,rates);

@@ -15,9 +15,9 @@ function card(key){
 }
 document.querySelector('#catalog').innerHTML=groups.map(([group,...keys])=>`<h3>${group}</h3><div class="collection">${keys.map(card).join('')}</div>`).join('');
 document.querySelector('#sample').innerHTML=`<section class="hero">
-<div class="sub">Доступно сейчас</div><div class="big">67 590 ₽</div>
-<div class="grid balance-totals">${[['in','98 500'],['out','37 170']].map(([key,value])=>`<div class="balance-total"><div class="sub flex">${Flora.img(key,20)} ${Flora.entries[key][0]}</div><b>${value} ₽</b></div>`).join('')}</div>
+<div class="monthly-flows">${[['in','98 500'],['out','37 170']].map(([key,value])=>`<div class="monthly-flow"><div class="sub flex">${Flora.img(key,20)} ${Flora.entries[key][0]} за месяц</div><b>${value} ₽</b></div>`).join('')}</div>
+<div class="grid balance-totals"><div class="balance-total"><div class="sub">Обычные счета</div><b>67 590 ₽</b></div><div class="balance-total"><div class="sub">Накопления</div><b>150 000 ₽</b></div></div>
 </section>
-<div class="actions">${[['out','Расход'],['in','Доход'],['move','Перевод'],['debt','Долг']].map(([key,label])=>`<a href="#flower-${key}" class="action action-${key}">${Flora.img(key,44)}${label}</a>`).join('')}</div>`;
+<div class="actions">${[['in','Доход'],['out','Расход'],['debt','Долг'],['reports','Бумага']].map(([key,label])=>`<a href="#flower-${key}" class="action action-${key}">${Flora.img(key,44)}${label}</a>`).join('')}</div>`;
 document.querySelector('#palette').innerHTML=[['Фон','0B0A0E'],['Карточка','19171E'],['Красный','FF3858'],['Фиолетовый','A677FF'],['Светлый','FAF8FF']].map(([name,value])=>`<div><div class="ink" style="background:#${value}"></div>${name}<small>#${value}</small></div>`).join('');
 

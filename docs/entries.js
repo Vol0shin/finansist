@@ -5,9 +5,9 @@ const spendingTypes=[['single','Разовая покупка'],['running','Ит
 function runningForm(o={}){
  const start=o.since||month()+'-01';
  show('Итог по карте',(!o.id?select('Вид расхода','spending',spendingTypes,'running'):'')+
- cash('Потрачено всего за период','value',o.total)+select('Карта или счёт','account',opts(db.accounts),o.account||db.ops.find(t=>t.since)?.account)+
+ cash('Потрачено всего за период','value',o.total)+select('Карта или счёт','account',db.accounts.filter(a=>!savings(a)||a.id===o.account).map(a=>[a.id,a.name]),o.account||db.ops.find(t=>t.since)?.account)+
  grid(dateField('С начала периода','since',start,true,today()),dateField('По дату','date',o.date||today(),true,today()))+
- timeInput(o)+'<div class="debt-preview" id="difference"></div><small>Указывайте итог с той же начальной даты. Исключите покупки и подписки, записанные отдельно. Для нового периода измените начальную дату.</small>'+
+ timeInput(o)+'<div class="debt-preview" id="difference"></div><small>Остаток счёта не изменится. Указывайте итог с той же начальной даты. Исключите покупки и подписки, записанные отдельно. Для нового периода измените начальную дату.</small>'+
  '<details><summary>Дополнительные данные</summary>'+catInput('out',o.cat||'Расход с кредитки')+field('Заметка','name',o.name)+'</details>'+removeBtn('ops',o.id),
  async f=>{
   const item=entry(f);
@@ -21,12 +21,12 @@ function runningForm(o={}){
  }
  function preview(){
   const f=Object.fromEntries(new FormData(form)),target=$('#difference');
-  const prev=Math.max(0,...db.ops.filter(t=>t.id!==o.id&&t.account===f.account&&t.since===f.since&&t.date<=f.date).map(t=>t.total));
+  const prev=db.ops.reduce((v,t)=>t.id!==o.id&&t.account===f.account&&t.since===f.since&&t.date<=f.date?Math.max(v,t.total):v,0);
   target.innerHTML=line('Уже учтено',money(prev));
   if(!f.value)return;
   try{
-   const item=entry(f),ops=structuredClone(db.ops);put(ops,item);recount(ops);
-   target.innerHTML+=line('Расход за интервал',money(item.value),'good')+line('Изменение расходов',money(sum(ops.filter(t=>t.since),t=>t.value)-sum(db.ops.filter(t=>t.since),t=>t.value)));
+   const item=entry(f),ops=db.ops.filter(t=>t.since&&(t.id===o.id||t.account===f.account&&t.since===f.since||t.account===o.account&&t.since===o.since)).map(t=>({...t})),before=sum(ops,t=>t.value);put(ops,item);recount(ops);
+   target.innerHTML+=line('Расход за интервал',money(item.value),'good')+line('Изменение расходов',money(sum(ops,t=>t.value)-before));
   }catch(e){target.innerHTML+='<small>'+esc(e.message)+'</small>'}
  }
  form.oninput=preview;preview();
@@ -37,7 +37,7 @@ function renderAlerts(){
  node.innerHTML=due.length?box('<h3>Пора оплатить подписки</h3>'+due.map(o=>row('renew:'+o.id,'plan',o.name,fmt(o.remind),money(o.value))).join('')):'';
 }
 function renew(o){
- show('Оплата подписки',line(o.name,money(o.value))+cash('Сумма','value',o.value)+select('Счёт','account',opts(db.accounts),o.account)+
+ show('Оплата подписки',line(o.name,money(o.value))+cash('Сумма','value',o.value)+select('Счёт для группировки','account',flowOptions(),o.account)+
  grid(dateField('Дата оплаты','date',today(),true,today()),timeInput())+dateField('Напомнить снова','remind',shift(today()),false)+
  btn('dismiss:'+o.id,'Отключить напоминание','secondary'),f=>{
  if(f.remind&&f.remind<=f.date)throw Error('Выберите дату после оплаты');
