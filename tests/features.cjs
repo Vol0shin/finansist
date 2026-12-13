@@ -76,6 +76,8 @@ module.exports=async({p,go,fill,synced,submit})=>{
  const card=p.locator('.hero .portfolio-value');
  assert.match(await card.innerText(),/61\s?950/);
  assert.equal(await p.locator('.hero .monthly-flow').count(),3);
+ assert.doesNotMatch(await p.locator('.hero').innerText(),/Обычные счета|Накопления/);
+ assert.equal(await p.locator('#ordinary, #savings').count(),2);
  await p.screenshot({path:'work/home-portfolio.png'});
  await go('hide');assert.match(await card.innerText(),/••••/);await go('hide');
  assert.match(await p.evaluate(()=>portfolioContent([...db.holdings,{board:'TQBR',ticker:'UNKNOWN',qty:1}])),/Есть цены для 2 из 3/);

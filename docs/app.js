@@ -207,12 +207,9 @@ function savingsList(){
 }
 function home(){
  const list=db.debts.filter(d=>outstanding(db,d)>0);
- const onCards=money(sum(db.accounts.filter(a=>!savings(a)),a=>balance(db,a.id)));
- const saved=money(sum(db.accounts.filter(savings),a=>balance(db,a.id)));
  const quick=[['in','Доход','tx:in'],['out','Расход','tx:out'],['debt','Долг','newdebt'],['reports','Бумага','holding']];
  return `<div class="cols"><div><section class="hero">
  <div class="monthly-flows">${['in','out'].map(k=>btn('monthly:'+k,metric(`<span class="flex">${flower(k,20)} ${k==='in'?'Доходы':'Расходы'} за месяц</span>`,money(totals(k))),'monthly-flow')).join('')}${portfolioMetric()}</div>
- <div class="grid balance-totals">${btn('jump:ordinary',metric('Обычные счета',onCards),'balance-total')}${btn('jump:savings',metric('Накопления',saved),'balance-total')}</div>
  </section><div class="actions">${quick.map(([k,t,action])=>btn(action,flower(k,44)+t,'action action-'+k,k==='reports'?'Добавить бумагу':t)).join('')}</div>
  <form class="quick" id="quick">${icon('bolt',18)}<input aria-label="Быстрый ввод" placeholder="Кофе 250 или +5000 работа" maxlength="100" required><button aria-label="Ввести">${icon('next',18)}</button></form>`+
  btn('folder',`<span class="bouquet">${flower('debt',45)}${flower('loan',42)}</span><span class="grow"><b>Мои долги</b><small>${list.length?'Активных · '+list.length:'Долги, кредиты и Кубышка'}</small></span><b class="end">${money(debtTotal())}</b>${icon(opened?'down':'next',17)}`,'tile debt-folder')+
