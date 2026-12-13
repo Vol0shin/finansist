@@ -15,11 +15,25 @@ function annuity(p,rate,n){
   const i=rate/1200;
   return Math.ceil(i?p*i/-Math.expm1(-n*Math.log1p(i)):p/n);
 }
-function schedule(p,rate,payment,start,limit=1200){
+function rateAt(d,day=today()){
+ return (d.rates||[]).reduce((v,r)=>r.date<=day?r.rate:v,d.rate);
+}
+function recount(ops,check=false){
+ const totals=new Map();
+ for(const o of ops.filter(o=>o.since).reverse().sort((a,b)=>a.date.localeCompare(b.date))){
+  const k=o.account+'|'+o.since,diff=o.total-(totals.get(k)||0);
+  if(diff<=0)throw Error('Итог уже учтён или меньше предыдущего. Исправьте прошлую запись или выберите новый период.');
+  if(check&&o.value!==diff)throw Error('Неверная разница итогов');
+  if(!check)o.value=diff;
+  totals.set(k,o.total);
+ }
+}
+function schedule(p,rate,payment,start,limit=1200,rates=[]){
   let rows=[],interest=0;
-  if(payment<=round(p*rate/1200)&&p>0)return {error:'Платёж не покрывает проценты и основной долг. Остаток не уменьшится.'};
+  if(payment<=round(p*rateAt({rate,rates},start)/1200)&&p>0)return {error:'Платёж не покрывает проценты и основной долг. Остаток не уменьшится.'};
   for(let n=0;p>0&&n<limit;n++){
-    const fee=round(p*rate/1200), principal=Math.min(p,payment-fee);
+    const fee=round(p*rateAt({rate,rates},shift(start,n))/1200), principal=Math.min(p,payment-fee);
+    if(principal<=0)return {error:'С '+shift(start,n)+' платёж не покрывает проценты. Увеличьте сумму.'};
     interest+=fee;p-=principal;
     rows.push({date:shift(start,n),fee,principal,value:fee+principal,left:p});
   }
@@ -113,7 +127,7 @@ function debtPlan(db,d){
  for(let i=0;p>0&&i<14;i++,k++){
    const at=shift(d.due,k),now=month(at)===month(),part=now?paid:0;
    if(part>=d.payment)continue;
-   const interest=now&&part?Math.max(0,round((p+sum(paidThisMonth,o=>o.value-o.fee))*d.rate/1200)-sum(paidThisMonth,o=>o.fee)):round(p*d.rate/1200);
+   const interest=now&&part?Math.max(0,round((p+sum(paidThisMonth,o=>o.value-o.fee))*rateAt(d,at)/1200)-sum(paidThisMonth,o=>o.fee)):round(p*rateAt(d,at)/1200);
    const v=Math.min(d.payment-part,p+interest);
    projected.push({date:at,name:d.name,left:v,kind:d.out?'in':'out',debt:d.id});
    p-=v-interest;
@@ -160,6 +174,15 @@ function validate(db){
  const title=s=>typeof s==='string'&&s.trim()&&s.length<=150;
  ok(db?.schema===1&&db.currency==='RUB'&&typeof db.volume==='number'&&db.volume>=0&&db.volume<=1);
  const ids=new Set();
+ ok(Array.isArray(db.holdings??[])&&Array.isArray(db.snapshots??[]));
+ const tickers=new Set();
+ for(const h of db.holdings||[]){
+  ok(typeof h.id==='string'&&/^[a-zA-Z0-9-]{1,60}$/.test(h.id)&&!ids.has(h.id)&&title(h.name)&&['TQBR','TQOB','TQCB'].includes(h.board)&&typeof h.ticker==='string'&&/^[A-Z0-9_-]{1,24}$/.test(h.ticker)&&!tickers.has(h.ticker));
+  ok(Number.isInteger(h.qty)&&h.qty>0&&h.qty<=1e8&&money(h.cost)&&h.cost>=0&&money(h.cost*h.qty));
+  if(h.price!==undefined)ok(money(h.price)&&h.price>0&&money(h.qty*h.price)&&title(h.stamp)&&Number.isSafeInteger(h.at));
+  ids.add(h.id);tickers.add(h.ticker);
+ }
+ for(const p of db.snapshots||[])ok(good(p.date)&&money(p.v)&&p.v>=0);
  for(const arr of [db.accounts,db.ops,db.plans,db.debts]){
   ok(Array.isArray(arr));
   for(const x of arr){ok(typeof x.id==='string'&&/^[a-zA-Z0-9-]{1,60}$/.test(x.id)&&!ids.has(x.id)&&title(x.name));ids.add(x.id)}
@@ -173,6 +196,7 @@ function validate(db){
  }
  for(const d of db.debts){
   const mode=cadence(d);
+  if(d.rates!==undefined)ok(Array.isArray(d.rates)&&d.rates.every((r,i)=>d.loan&&!d.kubyshka&&good(r.date)&&r.date>=d.start&&(!i||r.date>d.rates[i-1].date)&&Number.isFinite(r.rate)&&r.rate>=0&&r.rate<=999));
   ok(['free','once','monthly'].includes(mode)&&good(d.start)&&d.start<=today()&&(!d.goal||good(d.goal))&&money(d.original)&&d.original>0&&money(d.base)&&d.base>=0&&typeof d.out==='boolean'&&typeof d.loan==='boolean'&&Number.isFinite(d.rate)&&d.rate>=0&&d.rate<=999);
   ok(mode==='free'?d.due==='':good(d.due)&&d.due>=d.start);
   ok(mode==='monthly'?Number.isInteger(d.term)&&d.term>0&&d.term<=1200&&money(d.payment)&&d.payment>0:
@@ -195,6 +219,9 @@ function validate(db){
   ok(['borrow','pay','up','down'].includes(o.kind)?db.debts.some(d=>d.id===o.debt&&d.start<=o.date):!o.debt);
   ok(o.kind==='pay'||o.fee===0);
   if(o.commission!==undefined)ok(typeof o.commission==='boolean'&&(!o.commission||o.kind==='up'||o.kind==='pay'&&o.fee===o.value));
+  if(o.clock)ok(typeof o.clock==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(o.clock));
+  if(o.since!==undefined)ok(good(o.since)&&o.since<=o.date&&money(o.total)&&o.total>0&&o.kind==='out'&&!o.plan&&!o.remind);
+  if(o.remind)ok(o.kind==='out'&&good(o.remind)&&o.remind>=o.date&&!o.since);
   if(o.debt)ok(typeof o.debt==='string');
   if(o.plan)ok(typeof o.plan==='string'&&typeof o.period==='string');
   if(o.plan)ok(good(o.period+'-01')&&events(db,o.period).some(b=>b.id===o.plan&&b.dated&&b.kind===o.kind&&b.cat===o.cat));
@@ -206,6 +233,7 @@ function validate(db){
    p+=delta(o);if(p<0)throw Error('Погашение больше остатка долга. Проверьте платёж и проценты.');
   }
  }
+ recount(db.ops,true);
  return db;
 }
-if(typeof module!=='undefined')module.exports={annuity,schedule,shift,events,budget,validate,forecast,balance,amount,outstanding,today,month,liquid,debtPlan,reserved,agreed,fixedCharge,paidFee};
+if(typeof module!=='undefined')module.exports={rateAt,recount,annuity,schedule,shift,events,budget,validate,forecast,balance,amount,outstanding,today,month,liquid,debtPlan,reserved,agreed,fixedCharge,paidFee};

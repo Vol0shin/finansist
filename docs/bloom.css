@@ -160,3 +160,15 @@ nav .add .flower{filter:drop-shadow(0 3px 10px #f71e575e)}
 #inside:has(#agreement) .sheet-art.credit .flower{width:72px;height:72px}
 
 #inside .commission-action{margin-bottom:14px}
+
+.seclist{display:grid;max-height:172px;overflow:auto;gap:4px;margin:9px 0}
+.seclist button{background:#ffffff09;display:flex;align-items:center;justify-content:space-between;text-align:left;border-radius:12px;padding:12px;gap:9px;min-height:44px}
+#alerts:not(:empty){border-radius:22px;box-shadow:0 0 0 1px #ff548788;margin:14px 0}
+[data-page=portfolio] .big{font-size:clamp(22px,6vw,36px);overflow-wrap:anywhere}
+[data-page=portfolio] .box small{overflow-wrap:anywhere}
+#inside form details{margin:16px 0}
+#inside form details summary{color:#d8bafc;cursor:pointer;padding:9px 0}
+
+.portfolio-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.portfolio-grid .positions{grid-row:2}
+@media(min-width:850px){.portfolio-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.portfolio-grid .positions{grid-column:2;grid-row:1/3}}

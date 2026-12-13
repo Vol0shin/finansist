@@ -68,6 +68,7 @@ if(new URL(url).hostname!=='127.0.0.1')throw Error('Use a loopback test server')
  await p.waitForSelector('.sheet-art.credit .f-loan');
  await go('close');await go('demo');
  await require('./debts.cjs')({p,go,fill,synced,submit},device);
+ await require('./features.cjs')({p,go,fill,synced,submit});
  assert.deepEqual(errors,[]);console.log('PASS flowers, monthly interest, auth, migration, encrypted cache, offline, two devices, conflict, JSON import/export');
  }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

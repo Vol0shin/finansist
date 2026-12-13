@@ -3,6 +3,21 @@ const assert=require('node:assert/strict');
 const {annuity,schedule,shift,events,budget,validate,forecast,balance,amount,outstanding,today,month,liquid,debtPlan,reserved}=require('../docs/ledger.js');
 const make=()=>({schema:1,currency:'RUB',volume:0,accounts:[{id:'a',name:'Карта',reserve:0,base:100000,goal:0,monthly:0,bank:''}],ops:[],debts:[],plans:[]});
 const {agreed,fixedCharge,paidFee}=require('../docs/ledger.js');
+const {rateAt,recount}=require('../docs/ledger.js');
+test('Rate steps apply only from the effective instalment',()=>{
+ const rates=[{date:'2027-02-01',rate:24}];
+ const s=schedule(100000,12,11000,'2027-01-01',1200,rates);
+ assert.equal(s.rows[0].fee,1000);assert.equal(s.rows[1].fee,1800);
+ assert.equal(rateAt({rates,rate:12},'2027-02-01'),24);
+});
+test('Running totals separate cards, periods, and purchases and reflow after corrections',()=>{
+ const a={since:'2026-01-01',date:'2026-01-10',account:'a',total:10000};
+ const b={...a,date:'2026-01-20',total:15000},other={...a,account:'b'},next={...a,since:'2026-02-01',date:'2026-02-10'},single={value:20000};
+ const list=[b,next,single,other,a];recount(list);
+ assert.deepEqual(list.map(t=>t.value),[5000,10000,20000,10000,10000]);
+ a.total=8000;recount(list);assert.equal(b.value,7000);
+ assert.throws(()=>recount([b,b]));
+});
 const loan={id:'d',name:'Кредит',out:false,loan:true,original:50000,base:50000,rate:12,term:10,payment:6000,start:today(),due:today()};
 const op={id:'t',kind:'pay',name:'Платёж',account:'a',debt:'d',cat:'Проценты',date:today(),value:6000,fee:500};
 const bill={id:'b',kind:'out',date:today(),name:'Свет',cat:'Дом',dated:true,repeat:false,value:8000};
