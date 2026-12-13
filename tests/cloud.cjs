@@ -42,6 +42,7 @@ if(new URL(url).hostname!=='127.0.0.1')throw Error('Use a loopback test server')
  await login();await synced();assert.equal(server.payload.accounts[0].base,750000);
  assert.ok(await p.evaluate(async()=>!(await load('current'))&&(await load('finansist-secure-v2')).cipher instanceof ArrayBuffer));
  if(process.env.SCREENSHOTS)await p.screenshot({path:'work/cloud-home.png'});
+ await require('./sheets.cjs')({p,go,fill});
  await go('tx:out');await fill('cat','Проезд');await fill('value','80');await submit();await p.waitForSelector('dialog',{state:'hidden'});await synced();assert.equal(server.payload.ops.length,1);
  await go('settings');const download=p.waitForEvent('download');await go('export');const file=await (await download).path();
  const fs=require('node:fs');const copy=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(copy.ops[0].value,8000);assert.ok(!copy.access_token);

@@ -95,7 +95,62 @@ const dialogFlower=new Map(Object.entries({
  'Новый долг':'debt','Изменить долг':'debt','Увеличить долг':'debt','Уточнить остаток':'debt','Записать платёж':'pay','Калькулятор':'calc',
  'Статья плана':'budget','Добавить в план':'plan','Начисление зарплаты':'payin','Связать с планом?':'plan','Синхронизация':'sync','Заменить текущие данные?':'reports','Добавить':'add'
 }));
+// One gesture handler for every bottom sheet. Leave native scrolling alone
+// unless a downward drag starts at the top of every enclosing scroller.
+function bindSheetSwipe(){
+ const mobile=matchMedia('(max-width:649.98px)');
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ let drag=null,motion=null;
+ function reset(){
+  drag=null;
+  motion?.cancel();motion=null;
+  modal.style.removeProperty('translate');
+ }
+ function ready(){
+  return mobile.matches&&modal.open&&Cloud.active&&!busy&&!document.body.classList.contains('auth');
+ }
+ modal.addEventListener('touchstart',e=>{
+  if(motion||drag){reset();return}
+  if(!ready()||e.touches.length!==1||!inside.contains(e.target)||modal.scrollTop>0)return;
+  if(e.target.closest('input[type=range],textarea,input:focus,[contenteditable=true]'))return;
+  for(let n=e.target;n&&n!==modal;n=n.parentElement)if(n.scrollTop>0)return;
+  const t=e.touches[0];
+  drag={x:t.clientX,y:t.clientY,start:e.timeStamp,dy:0,active:false,height:modal.offsetHeight};
+ },{passive:true});
+ modal.addEventListener('touchmove',e=>{
+  if(!drag)return;
+  if(!ready()||e.touches.length!==1||modal.scrollTop>0||!e.cancelable)return reset();
+  const t=e.touches[0],dy=t.clientY-drag.y,dx=Math.abs(t.clientX-drag.x);
+  if(!drag.active){
+   if(Math.max(dx,Math.abs(dy))<4)return;
+   if(dy<=1.2*dx)return reset();
+   drag.active=true;
+  }
+  e.preventDefault();
+  drag.dy=Math.max(0,dy);
+  modal.style.translate='0 '+drag.dy+'px';
+ },{passive:false});
+ modal.addEventListener('touchend',e=>{
+  if(!drag?.active)return reset();
+  if(e.cancelable)e.preventDefault();
+  const {dy,start,height}=drag;
+  const close=dy>=Math.min(110,Math.max(60,height*.2))||(dy>=45&&dy/(e.timeStamp-start||1)>.65);
+  drag=null;
+  const finish=()=>{reset();if(close&&ready())modal.close()};
+  if(reduced.matches||!modal.animate)return finish();
+  motion=modal.animate([{translate:'0 '+dy+'px'},{translate:'0 '+(close?height:0)+'px'}],
+   {duration:close?165:190,easing:'cubic-bezier(.2,.7,.3,1)',fill:'forwards'});
+  const current=motion;
+  motion.onfinish=()=>{if(current===motion)finish()};
+ },{passive:false});
+ modal.addEventListener('touchcancel',reset);
+ modal.addEventListener('close',reset);
+ window.addEventListener('pagehide',reset);
+ return reset;
+}
+const resetSheet=bindSheetSwipe();
 function show(title,html,submit,label='Сохранить',floral=dialogFlower.get(title)){
+ resetSheet();
  const art=title==='Добавить'?'duet':title==='Новый долг'?'pair':'';
  const intro=art?'<div class="sheet-art '+art+'" aria-hidden="true"></div>':'';
  inside.oninput=null;inside.innerHTML=`<header>${floral?flower(floral,34):''}<h2 class="grow">${esc(title)}</h2>${roundBtn('close','close','Закрыть')}</header>`+intro+(submit?`<form>${html}<div class="error" role="alert"></div><button class="primary">${label}</button></form>`:html+'<div class="error"></div>');

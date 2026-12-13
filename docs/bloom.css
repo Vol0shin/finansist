@@ -183,3 +183,7 @@ nav .add .flower{filter:drop-shadow(0 3px 10px #f71e575e)}
 #savings .line{padding-inline:6px}
 @media(max-width:365px){.hero .balance-total .sub{font-size:12px}.balance-total{padding-inline:8px}}
 html.covered body,html.covered dialog{visibility:hidden!important}
+@media(max-width:649.98px){
+ body:not(.auth) dialog header{padding-top:20px}
+ body:not(.auth) dialog header::before{content:"";position:absolute;top:7px;left:50%;transform:translateX(-50%);width:38px;height:4px;border-radius:4px;background:#eddafa59;pointer-events:none}
+}
