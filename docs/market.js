@@ -77,16 +77,31 @@ function quote(h){
 const worth=h=>h.qty*quote(h).price;
 const fresh=h=>quote(h).price&&Date.now()-quote(h).at<300000;
 let updating=false;
+function portfolioSummary(list=db.holdings||[]){
+ const priced=list.filter(h=>quote(h).price),full=list.length&&priced.length===list.length;
+ return {list,priced,full,total:sum(priced,worth)};
+}
+function portfolioMetric(){
+ return btn('goto:portfolio',portfolioContent(db.holdings||[]),'monthly-flow portfolio-value');
+}
+function portfolioContent(list){
+ const {priced,full,total}=portfolioSummary(list);
+ const value=full||!list.length?money(total):'—';
+ const note=hidden||!list.length?'':!full?'Есть цены для '+priced.length+' из '+list.length:
+  !list.every(fresh)?'По сохранённым ценам':'';
+ return metric('<span class="flex">'+flower('reports',20)+' Стоимость портфеля</span>',value)+
+  (note?'<small class="sub">'+note+'</small>':'');
+}
 function portfolio(){
- const list=db.holdings||[],priced=list.filter(h=>quote(h).price),full=list.length&&priced.length===list.length;
- const total=sum(priced,worth),basis=sum(list,h=>h.qty*(h.cost||0)),diff=total-basis;
+ const {list,priced,full,total}=portfolioSummary();
+ const basis=sum(list,h=>h.qty*(h.cost||0)),diff=total-basis;
  const history=(db.snapshots||[]).slice(-90);
  const pnl=full&&list.every(h=>h.cost);
  return '<div class="portfolio-grid"><div><section class="hero"><div class="sub">'+(full?'Стоимость портфеля':list.length?'Оценено позиций · '+priced.length+' из '+list.length:'Стоимость портфеля')+'</div><div class="big">'+(priced.length?money(total):'—')+'</div>'+
  (pnl?grid(metric('Вложено',money(basis)),metric('Изменение',money(diff)+(hidden?'':' · '+(100*diff/basis).toFixed(1)+'%'),diff<0?'red':'good')):'')+'</section>'+
  btn('holding','Добавить бумагу','primary')+
  (list.length?btn('quotes',updating?'Получаю цены…':'Обновить котировки','secondary'):'')+
- '<p class="hint">Мосбиржа · данные с задержкой. Обновление каждые 5 минут при открытом портфеле. Облигации учитываются с НКД.</p>'+
+ '<p class="hint">Мосбиржа · данные с задержкой. Обновление каждые 5 минут на главной и в портфеле. Облигации учитываются с НКД.</p>'+
  (list.some(h=>!fresh(h))?'<p class="hint">Часть котировок недоступна. Сохранённые цены отмечены в списке.</p>':'')+
  '</div><div class="portfolio-chart">'+head('Динамика портфеля')+box((history.length>1?chart(history,true):blank(history.length?'Первая оценка сохранена. График появится со второй даты.':'Для графика нужны котировки всех бумаг.'))+
  '<small>До 90 последних дней наблюдений. Пополнения и изменения количества влияют на стоимость.</small>'+
@@ -107,10 +122,11 @@ function snapshot(x){
  x.snapshots=[...(x.snapshots||[]).filter(p=>p.date!==today()),{date:today(),v:sum(x.holdings,worth)}].slice(-366);
 }
 async function refreshPortfolio(force=false){
- if(updating||!Cloud.active||page!=='portfolio'||document.hidden||modal.open)return;
+ if(updating||!Cloud.active||!['home','portfolio'].includes(page)||document.hidden||modal.open)return;
  const original=db,list=db.holdings||[];
  if(!list.length||!force&&list.every(h=>fresh(h)&&h.price===quote(h).price)&&db.snapshots?.at(-1)?.date===today())return;
- updating=true;render();
+ if(page==='home'&&list.every(fresh))return;
+ updating=true;if(page==='portfolio')render();
  try{
   const results=await Promise.allSettled([...new Set(list.map(h=>h.board))].map(b=>b==='TQCB'&&!demo?heldBonds(list.filter(h=>h.board===b)):loadBoard(b,force)));
   if(db!==original||!Cloud.active||modal.open||page!=='portfolio')return;
@@ -122,7 +138,12 @@ async function refreshPortfolio(force=false){
   if(list.every(fresh)&&(list.some(h=>quote(h).price!==h.price||quote(h).stamp!==h.stamp)||db.snapshots?.at(-1)?.date!==today())){
    await save(snapshot,'Котировки обновлены');
   }else if(force)notify(list.every(fresh)?'Цены проверены':'Не все цены доступны');
- }catch(e){error(e)}finally{updating=false;if(page==='portfolio'&&Cloud.active)render()}
+ }catch(e){error(e)}finally{updating=false;if(page==='portfolio'&&Cloud.active)render();
+  else if(page==='home'&&Cloud.active){
+   const card=document.querySelector('.portfolio-value');
+   if(card)card.innerHTML=portfolioContent(db.holdings||[]);
+  }
+ }
 }
 function holdingForm(h){
  show(h?'Изменить позицию':'Добавить в портфель',select('Вид бумаги','board',Object.entries(boards),h?.board)+

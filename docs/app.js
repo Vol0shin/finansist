@@ -211,7 +211,7 @@ function home(){
  const saved=money(sum(db.accounts.filter(savings),a=>balance(db,a.id)));
  const quick=[['in','Доход','tx:in'],['out','Расход','tx:out'],['debt','Долг','newdebt'],['reports','Бумага','holding']];
  return `<div class="cols"><div><section class="hero">
- <div class="monthly-flows">${['in','out'].map(k=>btn('monthly:'+k,metric(`<span class="flex">${flower(k,20)} ${k==='in'?'Доходы':'Расходы'} за месяц</span>`,money(totals(k))),'monthly-flow')).join('')}</div>
+ <div class="monthly-flows">${['in','out'].map(k=>btn('monthly:'+k,metric(`<span class="flex">${flower(k,20)} ${k==='in'?'Доходы':'Расходы'} за месяц</span>`,money(totals(k))),'monthly-flow')).join('')}${portfolioMetric()}</div>
  <div class="grid balance-totals">${btn('jump:ordinary',metric('Обычные счета',onCards),'balance-total')}${btn('jump:savings',metric('Накопления',saved),'balance-total')}</div>
  </section><div class="actions">${quick.map(([k,t,action])=>btn(action,flower(k,44)+t,'action action-'+k,k==='reports'?'Добавить бумагу':t)).join('')}</div>
  <form class="quick" id="quick">${icon('bolt',18)}<input aria-label="Быстрый ввод" placeholder="Кофе 250 или +5000 работа" maxlength="100" required><button aria-label="Ввести">${icon('next',18)}</button></form>`+
@@ -782,7 +782,7 @@ function render(){
  }
 }
 function go(k,section){
- modal.close();pageSize=50;page=k;tab=section||(k==='plan'?'budget':'overview');day='';period=month();if(k!=='ops')filters={};render();if(k==='portfolio')refreshPortfolio();window.scrollTo(0,0)
+ modal.close();pageSize=50;page=k;tab=section||(k==='plan'?'budget':'overview');day='';period=month();if(k!=='ops')filters={};render();if(k==='portfolio'||k==='home')refreshPortfolio();window.scrollTo(0,0)
 }
 let audio;
 function sound(k){
@@ -809,7 +809,7 @@ async function settings(){
  head('Звук операций')+field('Громкость · 0 отключает звук','volume',db.volume,'range','min="0" max="1" step="0.05"')+btn('volume','Сохранить громкость','secondary')+
  head('Установка')+(installed?btn('install','Установить на телефон','primary'):'')+
  `<p class="hint">В Chrome на Android откройте меню ⋮ → «Добавить на главный экран» → «Установить». В Safari выберите «Поделиться» → «На экран Домой». Начните учёт в установленном приложении.</p><p class="sub">${offline?'Готово к работе без сети':'Офлайн-копия ещё не готова. Оставьте страницу открытой при подключении к сети.'}</p>`+
- `<details><summary>Как вести учёт</summary><p class="hint">Указывайте остатки на счетах вручную. В быстром вводе укажите «Метро 65» или «+3000 работа». Категория запомнится после сохранения. Доходы и расходы не меняют указанные остатки. В накопительном счёте можно записать фактически полученные проценты.</p><p class="hint">Личный долг можно возвращать частями без графика. Если взяли 100 000 ₽ с разовой доплатой 15%, к возврату будет 115 000 ₽. В режиме «Только долг» счета не изменятся. При выборе счёта на него поступит 100 000 ₽ без записи в доходы. Уже внесли платёж как расход? Выберите «Из операций», чтобы не списывать деньги дважды.</p><p class="hint">Для кредита можно включить «Без графика платежей». У Кубышки графика нет. Недельную комиссию вносите вручную, когда она появилась. Если уже оплатили её отдельно, выберите «Уже уплачена».</p><p class="hint">Платежи вводятся вручную. Приложение не подключается к банкам. Прогноз и калькулятор показывают модель, не банковскую выписку. Для защиты данных используйте блокировку телефона.</p></details><div class="foot">Я · 5.0 · Только рубли</div>`);
+ `<details><summary>Как вести учёт</summary><p class="hint">Указывайте остатки на счетах вручную. В быстром вводе укажите «Метро 65» или «+3000 работа». Категория запомнится после сохранения. Доходы и расходы не меняют указанные остатки. В накопительном счёте можно записать фактически полученные проценты.</p><p class="hint">Личный долг можно возвращать частями без графика. Если взяли 100 000 ₽ с разовой доплатой 15%, к возврату будет 115 000 ₽. В режиме «Только долг» счета не изменятся. При выборе счёта на него поступит 100 000 ₽ без записи в доходы. Уже внесли платёж как расход? Выберите «Из операций», чтобы не списывать деньги дважды.</p><p class="hint">Для кредита можно включить «Без графика платежей». У Кубышки графика нет. Недельную комиссию вносите вручную, когда она появилась. Если уже оплатили её отдельно, выберите «Уже уплачена».</p><p class="hint">Платежи вводятся вручную. Приложение не подключается к банкам. Прогноз и калькулятор показывают модель, не банковскую выписку. Для защиты данных используйте блокировку телефона.</p></details><div class="foot">Я · 5.1 · Только рубли</div>`);
  if($('#backup'))$('#backup').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;
  if(file.size>16*1024*1024)return error(Error('Размер копии больше 16 МБ.'));

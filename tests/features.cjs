@@ -72,6 +72,14 @@ module.exports=async({p,go,fill,synced,submit})=>{
  await go('quotes');await p.waitForFunction(()=>!updating);
  assert(requests.some(r=>r.includes('ids=RU000TEST123')));
  assert.equal(await p.evaluate(()=>catalog.TQCB.get('RU000TEST123').price),97500);
+ await go('goto:home');
+ const card=p.locator('.hero .portfolio-value');
+ assert.match(await card.innerText(),/61\s?950/);
+ assert.equal(await p.locator('.hero .monthly-flow').count(),3);
+ await p.screenshot({path:'work/home-portfolio.png'});
+ await go('hide');assert.match(await card.innerText(),/••••/);await go('hide');
+ assert.match(await p.evaluate(()=>portfolioContent([...db.holdings,{board:'TQBR',ticker:'UNKNOWN',qty:1}])),/Есть цены для 2 из 3/);
+ await card.click();await p.waitForFunction(()=>page==='portfolio');
  console.log('PASS 14 Seligdar issues, issuer search and saved corporate quotes outside default list');
  console.log('PASS running totals, one-offs, reminders, variable rate, portfolio + bonds');
 };
