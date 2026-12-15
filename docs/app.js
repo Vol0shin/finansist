@@ -64,6 +64,7 @@ function notify(msg,canUndo=false){
 }
 function error(e){const el=$('dialog[open] .error');if(el){el.textContent=e.message;el.scrollIntoView({block:'nearest'})}else notify(e.message)}
 const paths={
+ bell:'M18 9a6 6 0 0 0-12 0c0 6-2 6-2 8h16c0-2-2-2-2-8M10 20a2.5 2.5 0 0 0 4 0',
  home:'M3 10 12 3 21 10V21H15V14H9V21H3Z',list:'M4 6H20M4 12H20M4 18H15',plus:'M12 4V20M4 12H20',plan:'M3 6H21V21H3ZM7 3V8M17 3V8M3 11H21M8 16H11',stats:'M4 20V12M10 20V4M16 20V9M22 20V15',out:'M5 19 19 5M6 5H19V18',in:'M19 5 5 19M5 6V19H18',move:'M3 7H20L16 3M21 17H4L8 21',
  debt:'M3 7V5Q3 3 5 3H10L13 6H20Q22 6 22 8V18Q22 21 19 21H5Q2 21 2 18V8H20M9 14H15',wallet:'M21 8H5C2 8 2 4 5 4H18V8M3 6V19Q3 21 5 21H21V8M21 12H16V17H21',card:'M3 5H21V19H3ZM3 10H21M7 15H11',
  gear:'M4 6H9M13 6H20M4 12H14M18 12H20M4 18H6M10 18H20M9 4V8H13V4ZM14 10V14H18V10ZM6 16V20H10V16Z',
@@ -166,7 +167,7 @@ const opts=(arr)=>arr.map(a=>[a.id,a.name+' · '+money(available(db,a))]);
 const flowOptions=()=>[['','Без привязки'],...db.accounts.map(a=>[a.id,a.name])];
 const choose=(v=0)=>db.accounts.filter(a=>!savings(a)).sort((a,b)=>available(db,b)-available(db,a)).find(a=>available(db,a)>=v)?.id||db.accounts.find(a=>!savings(a)).id;
 const put=(list,x)=>{const i=list.findIndex(y=>y.id===x.id);if(i<0)list.unshift(x);else list[i]=x};
-const catInput=(kind,val)=>field(kind==='out'?'На что':'Откуда','cat',val,'text','required list="categories" autocomplete="off"')+`<datalist id="categories">${[...new Set([...(kind==='out'?['Расход с кредитки','Крупная покупка','Подписка','Продукты','Кафе','Транспорт','Жильё','Здоровье','Одежда','Связь','Досуг','Подарки','Другое']:['Зарплата','Подработка','Подарки','Другое']),...[...db.ops,...db.plans].filter(o=>o.kind===kind).map(o=>o.cat)])].map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist>`;
+const catInput=(kind,val)=>field(kind==='out'?'На что':'Откуда','cat',val,'text','required list="categories" autocomplete="off"')+`<datalist id="categories">${[...new Set([...(kind==='out'?['Расход с кредитки','Крупная покупка','Подписка','Оплата кредитов','Продукты','Кафе','Транспорт','Жильё','Здоровье','Одежда','Связь','Досуг','Подарки','Другое']:['Зарплата','Подработка','Подарки','Другое']),...[...db.ops,...db.plans].filter(o=>o.kind===kind).map(o=>o.cat)])].map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist>`;
 const removeBtn=(k,v)=>v?btn('delete:'+k+':'+v,'Удалить','danger'):'';
 const monthlyIndex=new WeakMap();
 function monthlyData(kind,m){
@@ -264,13 +265,14 @@ function recordInterest(a){
  f=>save(x=>put(x.ops,{id:id(),kind:'in',name:a.name,cat:'Проценты по счёту',value:pos(f.value),account:a.id,date:f.date,fee:0})),'Записать доход','target');
 }
 function transaction(kind,o={},event,initial={}){
- const mode=initial.mode||o.mode||'single',sub=mode==='subscription';
+ const mode=initial.mode||spendingType(o),sub=mode==='subscription',credit=mode==='credit';
  if(o.since||mode==='running')return runningForm(o);
  if(kind==='move')return o.id?show('Перевод из истории',line(o.name,money(o.value))+line('Дата',fmt(o.date))+removeBtn('ops',o.id)):undefined;
  const source=o.account||initial.account||'',cat=event?.cat||o.cat||'';
  show(o.id?'Операция':names[kind],(!o.id&&!event?seg('tx',{in:'Доход',out:'Расход'},kind):'')+
  (kind==='out'&&!event&&!o.plan?select('Вид расхода','spending',spendingTypes.filter(([k])=>!o.id||k!=='running'),mode):'')+
- cash('Сумма','value',event?.left??o.value)+catInput(kind,cat||(sub?'Подписка':''))+
+ cash('Сумма','value',event?.left??o.value)+catInput(kind,cat||(sub?'Подписка':credit?'Оплата кредитов':''))+
+ (credit?'<small>Вся сумма попадёт в расходы. Остаток долга не изменится. Если уже внесли платёж в «Моих долгах», не добавляйте его повторно.</small>':'')+
  grid(dateField('Дата','date',o.date||today(),true,today()),timeInput(o))+
  (sub?field('Сервис','service',o.name,'text','required placeholder="Например, Яндекс Плюс"')+dateField('Напомнить об оплате (необязательно)','remind',o.remind,false):'')+
  '<details><summary>Дополнительные данные</summary>'+
@@ -282,12 +284,12 @@ function transaction(kind,o={},event,initial={}){
  if(f.remind&&f.remind<f.date)throw Error('Напоминание не может быть раньше оплаты.');
  const v=pos(f.value),[plan,per]=(f.link||'').split('|'),b=by(db.plans,plan);
  if(b&&v>events(db,per).find(e=>e.id===plan).left+(o.plan===plan&&o.period===per?o.value:0))throw Error('Сумма выше остатка по событию. Уберите связь или измените сумму.');
- if(await save(x=>put(x.ops,{id:o.id||id(),kind,account:f.account,to:f.to||'',mode,clock:f.clock,remind:f.remind||'',name:f.service?.trim()||f.name.trim()||b?.name||f.cat.trim(),cat:b?.cat||f.cat.trim(),value:v,date:f.date,fee:0,plan,period:per||''})))sound(kind);
+ if(await save(x=>put(x.ops,{id:o.id||id(),kind,account:f.account,to:f.to||'',mode,hiddenReminder:sub&&o.remind===f.remind?o.hiddenReminder:undefined,clock:f.clock,remind:f.remind||'',name:f.service?.trim()||f.name.trim()||b?.name||f.cat.trim(),cat:b?.cat||f.cat.trim(),value:v,date:f.date,fee:0,plan,period:per||''})))sound(kind);
  });
  const f=$('dialog form'),el=f.elements;
  if(el.spending)el.spending.onchange=()=>{
   const mode=el.spending.value,keep=Object.fromEntries(new FormData(f));
-  transaction(kind,{...o,account:keep.account,date:keep.date,clock:keep.clock,cat:mode==='subscription'?'Подписка':sub?'':keep.cat},event,{mode});
+  transaction(kind,{...o,account:keep.account,date:keep.date,clock:keep.clock,name:keep.name||keep.service||'',cat:mode==='subscription'?'Подписка':mode==='credit'?'Оплата кредитов':sub||credit?'':keep.cat},event,{mode});
   const input=$('dialog [name=value]');input.value=keep.value;input.dispatchEvent(new Event('input',{bubbles:true}));
  };
  if(kind==='out'&&!event&&!o.plan)el.cat.onchange=()=>{
@@ -740,6 +742,7 @@ function operationList(){
   if(o.separate&&kind!=='debt')return false;
   if(account&&o.account!==account&&o.to!==account)return false;
   if((from&&o.date<from)||(until&&o.date>until))return false;
+  if(kind==='out'&&filters.spending&&spendingType(o)!==filters.spending)return false;
   if(financial)return amount(db,o,kind)>0;
   return !kind||(kind==='debt'?o.debt:o.kind===kind);
  }).map(o=>{
@@ -753,6 +756,7 @@ function operationList(){
 }
 function operations(){
  return `<input type="search" aria-label="Поиск операций" placeholder="Поиск по названию, категории, сумме" value="${esc(filters.q)}" id="search">`+seg('filter',{'':'Все',out:'Расходы',in:'Доходы',debt:'Долги'},filters.kind||'','pills')+
+ (filters.kind==='out'?select('Вид расхода','spendingFilter',[['','Все виды'],...spendingTypes],filters.spending):'')+
  btn('filterForm',icon('gear',17)+' '+(by(db.accounts,filters.account)?.name?esc(by(db.accounts,filters.account).name):'Все счета')+' · '+(filters.from||filters.until?`${filters.from||'…'} — ${filters.until||'…'}`:'Всё время'),'secondary')+
  `<div id="results">${operationList()}</div>`
 }
@@ -760,12 +764,17 @@ function render(){
  indexFees(db);
  const top={portfolio:'Портфель',home:'Мои финансы',ops:'Операции',plan:'План',stats:'Аналитика'};
  $('#demo').innerHTML=demo?btn('demo','Демо · Вернуться к своим данным'):'';
- app.innerHTML=`<header>${page==='home'?'<img src="icon.svg?v=petal" class="brand" alt="Я">':''}<div class="grow"><h1 class="${page==='home'?'logo':''}">${top[page]}</h1>${page==='home'?`<small>${monthName(month())}</small>`:''}</div>${roundBtn('hide',hidden?'hide':'eye','Скрыть или показать суммы')}${roundBtn('settings','gear','Настройки')}</header>`+
+ app.innerHTML=`<header>${page==='home'?'<img src="icon.svg?v=petal" class="brand" alt="Я">':''}<div class="grow"><h1 class="${page==='home'?'logo':''}">${top[page]}</h1>${page==='home'?`<small>${monthName(month())}</small>`:''}</div>${roundBtn('notifications','bell','Уведомления')}${roundBtn('hide',hidden?'hide':'eye','Скрыть или показать суммы')}${roundBtn('settings','gear','Настройки')}</header>`+
  Cloud.statusBar()+'<section id="alerts"></section>'+({home,ops:operations,plan,stats,portfolio})[page]();renderAlerts();
  $('nav').innerHTML=Object.entries({home:'Главная',ops:'Операции',add:'Добавить',portfolio:'Портфель',stats:'Аналитика'}).map(([k,t])=>k==='add'?btn('add',flower('add',54),'add','Добавить'):btn('goto:'+k,symbol(k,27)+t,page===k?'on':'')).join('');
  app.dataset.page=page;app.dataset.section=tab;
  $('nav .on')?.setAttribute('aria-current','page');
  $('[data-a="folder"]')?.setAttribute('aria-expanded',String(opened));
+ const spendingFilter=$('[name=spendingFilter]');
+ if(spendingFilter)spendingFilter.onchange=()=>{
+  filters.spending=spendingFilter.value;pageSize=50;
+  $('#results').innerHTML=operationList();
+ };
  if($('#search'))$('#search').oninput=e=>{
   const input=e.target;filters.q=input.value;pageSize=50;clearTimeout(searchTimer);
   searchTimer=setTimeout(()=>{if(input.isConnected&&Cloud.active)$('#results').innerHTML=operationList()},130);
@@ -826,6 +835,8 @@ async function act(action){
  case 'holding':return holdingForm(db.holdings?.find(h=>h.id===k));
  case 'quotes':return refreshPortfolio(true);
  case 'pick':{const input=$('dialog [name=ticker]');input.value=k;input.oninput();return}
+ case 'notifications':return showNotifications();
+ case 'hideAlert':return hideAlert(o);
  case 'renew':return renew(o);
  case 'dismiss':return save(x=>{delete by(x.ops,k).remind});
  case 'rates':return rateForm(d);
@@ -852,7 +863,7 @@ async function act(action){
  case 'accops':filters={account:k};return go('ops');
  case 'monthly':filters={kind:k,from:month()+'-01',until:today()};return go('ops');
  case 'moreops':pageSize+=50;$('#results').innerHTML=operationList();return;
- case 'filter':pageSize=50;filters.kind=k;break;
+ case 'filter':pageSize=50;filters.kind=k;filters.spending='';break;
  case 'filterForm':return show('Фильтры',select('Счёт','account',[['','Все счета'],...opts(db.accounts)],filters.account)+grid(dateField('От','from',filters.from,false),dateField('До','until',filters.until,false))+btn('clear','Сбросить','secondary'),f=>{if(f.from&&f.until&&f.from>f.until)throw Error('Проверьте даты');Object.assign(filters,f);modal.close();render()},'Применить');
  case 'clear':filters={};modal.close();break;
  case 'tx':return transaction(k);

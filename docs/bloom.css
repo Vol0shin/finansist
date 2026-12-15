@@ -163,7 +163,23 @@ nav .add .flower{filter:drop-shadow(0 3px 10px #f71e575e)}
 
 .seclist{display:grid;max-height:172px;overflow:auto;gap:4px;margin:9px 0}
 .seclist button{background:#ffffff09;display:flex;align-items:center;justify-content:space-between;text-align:left;border-radius:12px;padding:12px;gap:9px;min-height:44px}
-#alerts:not(:empty){border-radius:22px;box-shadow:0 0 0 1px #ff548788;margin:14px 0}
+#alerts:not(:empty),.inbox{display:grid;gap:12px;margin:14px 0;overflow:clip}
+.notice{display:grid;grid-template-columns:42px minmax(0,1fr);gap:10px 12px;padding:15px 15px 7px;background:linear-gradient(115deg,#302334,#1d1924 80%);box-shadow:var(--rim);border-radius:22px}
+#alerts .notice{touch-action:pan-y pinch-zoom;user-select:none;transition:transform .18s ease-out}
+#alerts .dragging{transition:none}
+#alerts .leaving{transform:translateX(105%);pointer-events:none}
+.notice-icon{height:42px;border-radius:50%;display:grid;place-items:center;background:#17121e}
+.notice-heading,.notice-actions{display:flex;align-items:baseline;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}
+.notice-heading{margin-bottom:4px}
+.notice-actions{grid-column:1/-1;align-items:center}
+.notice-link,.notice-hide{min-height:44px;font-size:14px}
+.notice-link{color:#ff95b4;font-weight:600}
+.notice-hide{color:#d3cadd}
+.notice-icon,.has-alert{position:relative}
+.has-alert:after,.notice:not(.muted-notice) .notice-icon:after{content:"";position:absolute;top:2px;right:2px;width:10px;height:10px;border-radius:50%;background:#ff376e;box-shadow:0 0 0 2px #241d2a}
+@media(max-width:390px){main>header{gap:5px}main>header .round{width:40px;height:40px}main>header h1,main>header h1.logo{font-size:17px}main>header .brand{width:30px;height:30px}}
+@media(max-width:345px){main>header .brand{width:26px;height:26px}main>header h1,main>header h1.logo{font-size:15px}main>header small{font-size:11px}}
+@media(prefers-reduced-motion:reduce){#alerts .notice{transition:none}}
 [data-page=portfolio] .big{font-size:clamp(22px,6vw,36px);overflow-wrap:anywhere}
 [data-page=portfolio] .box small{overflow-wrap:anywhere}
 #inside form details{margin:16px 0}

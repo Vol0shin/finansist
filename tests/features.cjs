@@ -30,9 +30,38 @@ module.exports=async({p,go,fill,synced,submit})=>{
  }
  await go('tx:out');await choose('spending','subscription');await fill('service','Музыка');await fill('value','199');await fill('remind',await p.evaluate(()=>today()));await save();
  assert.match(await p.locator('#alerts').innerText(),/Музыка/);
- await p.locator('#alerts button').click();await save();assert.equal(await p.locator('#alerts').innerText(),'');
+ const dueCost=await spent();
+ const notice=p.locator('#alerts .notice').first();
+ const bounds=await notice.boundingBox();
+ const start=bounds.x+24,y=bounds.y+24;
+ for(const dx of [18,140]){
+  await p.mouse.move(start,y);await p.mouse.down();await p.mouse.move(start+dx,y,{steps:10});await p.mouse.up();
+  if(dx===18)assert(await notice.isVisible());
+ }
+ await notice.waitFor({state:'hidden'});await synced();
+ assert.equal(await spent(),dueCost);
+ await go('notifications');await p.locator('dialog .notice-link').click();await save();assert.equal(await p.locator('#alerts').innerText(),'');
  assert.deepEqual(await p.evaluate(()=>[liquid(db),totals('in')]),before);
  assert.equal(await p.evaluate(key=>balance(db,key),key),15095000);
+ const prior=await spent();
+ await go('tx:out');await fill('value','3200');await choose('spending','credit');
+ assert.equal(await p.inputValue('dialog [name=cat]'),'Оплата кредитов');
+ await save();assert.equal(await spent(),prior+320000);
+ const payment=await p.evaluate(()=>db.ops[0].id);
+ await go('monthly:out');
+ const filter=p.locator('[name=spendingFilter]');
+ const row=p.locator('#results [data-a="op:'+payment+'"]');
+ for(const mode of ['single','running','subscription','credit','']){
+  await filter.selectOption(mode);
+  assert.equal(await row.count(),mode==='credit'||!mode?1:0);
+  assert(await p.locator('#results .row').count()>0);
+ }
+ await filter.selectOption('credit');await row.click();
+ assert.equal(await p.inputValue('dialog [name=spending]'),'credit');
+ await fill('value','3000');await save();assert.equal(await spent(),prior+300000);
+ await row.click();await p.locator('dialog [data-a^="delete:ops:"]').click();await save();
+ assert.equal(await spent(),prior);
+ await go('goto:home');
  console.log('PASS independent account balances, savings, interest, deletion and quick actions');
  await p.evaluate(()=>detail(db.debts.find(d=>d.loan&&!d.kubyshka).id));
  await p.locator('dialog [data-a^="rates:"]').click();await fill('rate',17);await submit();await p.waitForSelector('dialog [data-a^="rates:"]');await synced();await go('close');
