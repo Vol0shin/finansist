@@ -113,7 +113,7 @@ function bindSheetSwipe(){
  modal.addEventListener('touchstart',e=>{
   if(motion||drag){reset();return}
   if(!ready()||e.touches.length!==1||!inside.contains(e.target)||modal.scrollTop>0)return;
-  if(e.target.closest('input[type=range],textarea,input:focus,[contenteditable=true]'))return;
+  if(e.target.closest('[data-grip],input[type=range],textarea,input:focus,[contenteditable=true]'))return;
   for(let n=e.target;n&&n!==modal;n=n.parentElement)if(n.scrollTop>0)return;
   const t=e.touches[0];
   drag={x:t.clientX,y:t.clientY,start:e.timeStamp,dy:0,active:false,height:modal.offsetHeight};
@@ -835,6 +835,7 @@ async function act(action){
  const [a,k,l,z]=action.split(':'),d=by(db.debts,k),o=by(db.ops,k),acc=by(db.accounts,k);
  const ev=()=>events(db,l).find(b=>b.id===k);
  switch(a){
+ case 'reorder':return orderHoldings(k);
  case 'holding':return holdingForm(db.holdings?.find(h=>h.id===k));
  case 'quotes':return refreshPortfolio(true);
  case 'pick':{const input=$('dialog [name=ticker]');input.value=k;input.oninput();return}

@@ -225,3 +225,17 @@ dialog[open]:has(.notification-panel){
 @keyframes notifications-in{from{transform:translateY(-100%)}to{transform:translateY(0)}}
 @media(max-height:500px){.notification-panel{max-height:90dvh;padding-top:calc(10px + env(safe-area-inset-top));gap:8px}}
 @media(prefers-reduced-motion:reduce){dialog[open]:has(.notification-panel){animation:none}}
+
+.board-title{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+.board-title h3{margin:0}
+.board-title button.text{min-height:44px;font-size:13px}
+#orderList{overflow-anchor:none;touch-action:pan-y}
+.order-item{display:flex;align-items:center;min-height:64px;border-radius:16px;background:#2c2534;margin:6px 0;box-shadow:var(--rim)}
+.order-item b,.order-item small{display:block;overflow-wrap:anywhere}
+.order-item .grow{padding:9px 0}
+.order-item button,.order-item [data-grip]{display:grid;place-items:center;flex:none;width:44px;height:44px;color:#dfc4ff}
+.order-item [data-grip]{touch-action:none;user-select:none;cursor:grab;height:60px;color:#c3b4cd}
+.order-item button:disabled{opacity:.22}
+.order-item [data-step="-1"] svg{transform:rotate(180deg)}
+.order-item.lifted{position:relative;z-index:2;background:#47304e;box-shadow:0 0 0 1px #ff82ad,0 8px 20px #0006}
+.order-item.lifted [data-grip]{cursor:grabbing;color:#ff95b4}

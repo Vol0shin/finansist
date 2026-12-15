@@ -108,11 +108,90 @@ function portfolio(){
  (history.length?'<details><summary>Оценки по дням</summary>'+history.slice().reverse().map(p=>line(fmt(p.date),money(p.v))).join('')+'</details>':''))+
  '</div><div class="positions">'+head('Мои бумаги','holding')+(list.length?Object.keys(boards).map(b=>{
   const items=list.filter(h=>h.board===b);
-  return items.length?box('<h3>'+boards[b]+'</h3>'+items.map(h=>{
+  return items.length?box('<div class="board-title"><h3>'+boards[b]+'</h3>'+(items.length>1?btn('reorder:'+b,'Изменить порядок','text'):'')+'</div>'+items.map(h=>{
    const q=quote(h);
    return row('holding:'+h.id,b==='TQBR'?'in':'reserve',h.name,(hidden?'••':h.qty)+' шт. × '+(q.price?money(q.price):'—'),q.price?money(worth(h)):'—')+'<small>'+esc(h.ticker+' · '+(q.price?(fresh(h)?'':'Сохранено · ')+q.stamp:'Нет цены'))+'</small>';
   }).join('')):'';
  }).join(''):box(blank('Добавьте акцию или облигацию. Например, ЛУКОЙЛ · LKOH.')))+'</div></div>';
+}
+// Preserve the other boards' slots and use the latest quote objects on save.
+function applyBoardOrder(list,board,ids){
+ const group=list.filter(h=>h.board===board);
+ const byId=new Map(group.map(h=>[h.id,h]));
+ if(ids.length!==group.length||new Set(ids).size!==ids.length||ids.some(id=>!byId.has(id)))
+  throw Error('Список бумаг изменился. Откройте порядок заново.');
+ let i=0;
+ return list.map(h=>h.board===board?byId.get(ids[i++]):h);
+}
+function orderHoldings(board){
+ const group=db.holdings.filter(h=>h.board===board);
+ const markup=group.map(h=>`<div class="order-item" data-key="${esc(h.id)}">
+  <span data-grip aria-hidden="true"><svg width="20" height="24" fill="currentColor">${[5,12,19].map(y=>'<circle cx="6" cy="'+y+'" r="1.7"/><circle cx="14" cy="'+y+'" r="1.7"/>').join('')}</svg></span>
+  <div class="grow"><b>${esc(h.name)}</b><small>${esc(h.ticker)}</small></div>
+  <button type="button" data-step="-1" aria-label="${esc(h.name)} выше">${icon('down',18)}</button>
+  <button type="button" data-step="1" aria-label="${esc(h.name)} ниже">${icon('down',18)}</button>
+ </div>`).join('');
+ show('Порядок бумаг','<p class="hint">'+boards[board]+' · Перетяните строку за точки или нажмите стрелку.</p><div id="orderList">'+markup+'</div>',()=>{
+  if(drag)return;
+  const ids=rows().map(el=>el.dataset.key);
+  if(ids.every((id,i)=>group[i].id===id))return modal.close();
+  return save(x=>{x.holdings=applyBoardOrder(x.holdings,board,ids)},'Порядок сохранён');
+ },'Сохранить порядок');
+ const list=$('#orderList'),rows=()=>Array.from(list.children);
+ let drag=null,frame=0;
+ function limits(){
+  rows().forEach((el,i)=>{
+   el.querySelector('[data-step="-1"]').disabled=i===0;
+   el.querySelector('[data-step="1"]').disabled=i===group.length-1;
+  });
+ }
+ limits();
+ list.onclick=e=>{
+  const button=e.target.closest('[data-step]');
+  if(!button||drag)return;
+  const el=button.closest('.order-item'),step=Number(button.dataset.step);
+  const target=rows()[rows().indexOf(el)+step];
+  if(!target)return;
+  if(step<0)target.before(el);else target.after(el);
+  limits();
+  (button.disabled?el.querySelector('[data-step]:not(:disabled)'):button).focus({preventScroll:true});
+  el.scrollIntoView({block:'nearest'});
+ };
+ function position(){
+  const {el,y,offset}=drag,center=y-offset+el.offsetHeight/2;
+  const others=rows().filter(r=>r!==el);
+  const before=others.find(r=>{const box=r.getBoundingClientRect();return center<box.top+box.height/2});
+  if(el.nextElementSibling!==(before||null))list.insertBefore(el,before||null);
+  el.style.transform='';
+  el.style.transform='translateY('+(y-offset-el.getBoundingClientRect().top)+'px)';
+ }
+ function scroll(){
+  if(!drag||!list.isConnected||!modal.open)return;
+  const rect=modal.getBoundingClientRect(),top=inside.querySelector('header').getBoundingClientRect().bottom;
+  const speed=Math.max(-12,Math.min(12,Math.min(0,drag.y-top-38)+Math.max(0,drag.y-rect.bottom+48)));
+  if(speed){modal.scrollTop+=speed;position()}
+  frame=requestAnimationFrame(scroll);
+ }
+ list.onpointerdown=e=>{
+  if(drag||!e.isPrimary||e.button!==0||!e.target.closest('[data-grip]'))return;
+  e.preventDefault();
+  const el=e.target.closest('.order-item');
+  list.setPointerCapture(e.pointerId);
+  drag={id:e.pointerId,el,y:e.clientY,offset:e.clientY-el.getBoundingClientRect().top,next:el.nextElementSibling};
+  el.classList.add('lifted');
+  frame=requestAnimationFrame(scroll);
+ };
+ list.onpointermove=e=>{
+  if(drag?.id!==e.pointerId)return;
+  drag.y=e.clientY;position();
+ };
+ list.onpointerup=list.onpointercancel=list.onlostpointercapture=e=>{
+  if(drag?.id!==e.pointerId)return;
+  cancelAnimationFrame(frame);
+  const {el,next}=drag;
+  if(e.type!=='pointerup')list.insertBefore(el,next);
+  el.style.transform='';el.classList.remove('lifted');drag=null;limits();
+ };
 }
 function snapshot(x){
  if(!x.holdings?.length||!x.holdings.every(fresh))return;
@@ -159,7 +238,7 @@ function holdingForm(h){
   const item={id:h?.id||id(),name:q.name,board:q.board,ticker:q.ticker,qty:+f.qty,cost:f.cost?pos(f.cost):0};
   const source=quote(h?.ticker===q.ticker?h:item);
   if(source.price)Object.assign(item,{price:source.price,stamp:source.stamp,at:source.at});
-  await save(x=>{put(x.holdings??=[],item);snapshot(x)});
+  await save(x=>{if(h)put(x.holdings,item);else (x.holdings??=[]).push(item);snapshot(x)});
   refreshPortfolio();
  },'Сохранить','in');
  const el=$('dialog form').elements;
