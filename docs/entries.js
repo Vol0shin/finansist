@@ -53,7 +53,7 @@ function alertCard(o,home){
 }
 function showNotifications(){
  const due=dueAlerts();
- show('Уведомления',due.length?'<div class="inbox">'+due.map(o=>alertCard(o,false)).join('')+'</div>':blank('Новых напоминаний нет'));
+ show('Уведомления',due.length?'<div class="inbox">'+due.map(o=>alertCard(o,false)).join('')+'</div>':blank('Новых напоминаний нет'),null,undefined,null,'top');
 }
 function renderAlerts(){
  const node=$('#alerts'),bell=$('[data-a="notifications"]');

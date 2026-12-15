@@ -40,7 +40,17 @@ module.exports=async({p,go,fill,synced,submit})=>{
  }
  await notice.waitFor({state:'hidden'});await synced();
  assert.equal(await spent(),dueCost);
- await go('notifications');await p.locator('dialog .notice-link').click();await save();assert.equal(await p.locator('#alerts').innerText(),'');
+ await go('notifications');
+ const panel=p.locator('dialog .notification-panel');
+ await panel.waitFor();
+ await p.evaluate(()=>Promise.all(document.querySelector('dialog').getAnimations().map(a=>a.finished)));
+ const panelBox=await panel.boundingBox(),closeBox=await panel.locator('.notification-close').boundingBox();
+ assert(Math.abs(panelBox.y)<1);
+ assert(Math.abs(closeBox.x+closeBox.width/2-p.viewportSize().width/2)<1);
+ await panel.locator('.notification-close').click();
+ assert.equal(await p.locator('dialog').isVisible(),false);
+ await go('notifications');await p.locator('dialog .notice-link').click();
+ assert.equal(await panel.count(),0);await save();assert.equal(await p.locator('#alerts').innerText(),'');
  assert.deepEqual(await p.evaluate(()=>[liquid(db),totals('in')]),before);
  assert.equal(await p.evaluate(key=>balance(db,key),key),15095000);
  const prior=await spent();

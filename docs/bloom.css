@@ -203,3 +203,25 @@ html.covered body,html.covered dialog{visibility:hidden!important}
  body:not(.auth) dialog header{padding-top:20px}
  body:not(.auth) dialog header::before{content:"";position:absolute;top:7px;left:50%;transform:translateX(-50%);width:38px;height:4px;border-radius:4px;background:#eddafa59;pointer-events:none}
 }
+
+/* Notifications drop from the top. Only the list scrolls. */
+dialog[open]:has(.notification-panel){
+ inset:0 0 auto;margin:0 auto;border-radius:0 0 28px 28px;
+ max-height:none;overflow:hidden;animation:notifications-in .24s cubic-bezier(.2,.7,.3,1)
+}
+#inside:has(>.notification-panel){padding:0}
+.notification-panel{
+ display:flex;flex-direction:column;max-height:min(56dvh,620px);
+ padding:calc(20px + env(safe-area-inset-top)) 16px 14px;gap:12px
+}
+.notification-panel h2{margin:0 4px;font-size:22px;line-height:1.2}
+.notification-panel .error:empty{display:none}
+.notification-scroll{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.notification-scroll .inbox{margin:0}
+.notification-close{
+ align-self:center;flex:none;min-height:44px;padding:0 24px;border-radius:999px;
+ background:#372e41;color:#faf3ff;font-size:14px;font-weight:600;box-shadow:var(--rim),0 4px 14px #0003
+}
+@keyframes notifications-in{from{transform:translateY(-100%)}to{transform:translateY(0)}}
+@media(max-height:500px){.notification-panel{max-height:90dvh;padding-top:calc(10px + env(safe-area-inset-top));gap:8px}}
+@media(prefers-reduced-motion:reduce){dialog[open]:has(.notification-panel){animation:none}}

@@ -40,3 +40,21 @@ test('Expense filters support earlier records, totals, subscriptions and credit 
  }
  assert.equal(run("filters.q='телефон';operationList()"),'');
 });
+
+test('Bell opens a top panel with one close action and restores the standard dialog afterwards',()=>{
+ const {run,node}=app();
+ const code=source('app');
+ run("const resetSheet=()=>{},dialogFlower=new Map(),roundBtn=()=>'<button>×</button>';modal.showModal=()=>{modal.open=true}");
+ run(code.slice(code.indexOf('function show('),code.indexOf('const field=')));
+ run('showNotifications()');
+ assert.match(node.innerHTML,/notification-panel/);
+ assert.match(node.innerHTML,/data-a="close" autofocus>Закрыть/);
+ assert.doesNotMatch(node.innerHTML,/<header>/);
+ assert.match(node.innerHTML,/Музыка/);
+ run("show('Операция','Тест')");
+ assert.doesNotMatch(node.innerHTML,/notification-panel/);
+ assert.match(node.innerHTML,/<header>/);
+ run('db.ops=[];const blank=t=>t;showNotifications()');
+ assert.match(node.innerHTML,/Новых напоминаний нет/);
+ assert.match(node.innerHTML,/notification-close/);
+});

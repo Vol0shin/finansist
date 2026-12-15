@@ -108,7 +108,7 @@ function bindSheetSwipe(){
   modal.style.removeProperty('translate');
  }
  function ready(){
-  return mobile.matches&&modal.open&&Cloud.active&&!busy&&!document.body.classList.contains('auth');
+  return mobile.matches&&modal.open&&!inside.querySelector('.notification-panel')&&Cloud.active&&!busy&&!document.body.classList.contains('auth');
  }
  modal.addEventListener('touchstart',e=>{
   if(motion||drag){reset();return}
@@ -150,11 +150,14 @@ function bindSheetSwipe(){
  return reset;
 }
 const resetSheet=bindSheetSwipe();
-function show(title,html,submit,label='Сохранить',floral=dialogFlower.get(title)){
+function show(title,html,submit,label='Сохранить',floral=dialogFlower.get(title),placement='bottom'){
  resetSheet();
  const art=title==='Добавить'?'duet':title==='Новый долг'?'pair':'';
  const intro=art?'<div class="sheet-art '+art+'" aria-hidden="true"></div>':'';
- inside.oninput=null;inside.innerHTML=`<header>${floral?flower(floral,34):''}<h2 class="grow">${esc(title)}</h2>${roundBtn('close','close','Закрыть')}</header>`+intro+(submit?`<form>${html}<div class="error" role="alert"></div><button class="primary">${label}</button></form>`:html+'<div class="error"></div>');
+ inside.oninput=null;
+ if(placement==='top'){
+  inside.innerHTML=`<section class="notification-panel"><h2>${esc(title)}</h2><div class="notification-scroll">${html}</div><div class="error" role="alert"></div><button type="button" class="notification-close" data-a="close" autofocus>Закрыть</button></section>`;
+ }else inside.innerHTML=`<header>${floral?flower(floral,34):''}<h2 class="grow">${esc(title)}</h2>${roundBtn('close','close','Закрыть')}</header>`+intro+(submit?`<form>${html}<div class="error" role="alert"></div><button class="primary">${label}</button></form>`:html+'<div class="error"></div>');
  if(submit)inside.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await submit(Object.fromEntries(new FormData(e.target)))}catch(err){error(err)}};
  if(!modal.open)modal.showModal();modal.scrollTop=0;
 }
@@ -917,7 +920,10 @@ async function act(action){
 document.addEventListener('click',e=>{
  const button=e.target.closest('[data-a]');
  if(button&&Cloud.active){e.preventDefault();act(button.dataset.a).catch(error)}
- if(Cloud.active&&e.target===modal&&e.clientY<modal.getBoundingClientRect().top)modal.close()
+ if(Cloud.active&&e.target===modal){
+  const rect=modal.getBoundingClientRect();
+  if(e.clientY<rect.top||e.clientY>rect.bottom||e.clientX<rect.left||e.clientX>rect.right)modal.close();
+ }
 });
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installed=e});
 async function start(){
