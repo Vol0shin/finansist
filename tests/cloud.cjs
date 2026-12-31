@@ -42,16 +42,18 @@ if(new URL(url).hostname!=='127.0.0.1')throw Error('Use a loopback test server')
  await login();await synced();assert.equal(server.payload.accounts[0].base,750000);
  assert.ok(await p.evaluate(async()=>!(await load('current'))&&(await load('finansist-secure-v2')).cipher instanceof ArrayBuffer));
  if(process.env.SCREENSHOTS)await p.screenshot({path:'work/cloud-home.png'});
+ await require('./home.cjs')({p,go,fill,synced,submit});
+ assert.equal(server.payload.notes.length,3);
  await require('./sheets.cjs')({p,go,fill});
  await go('tx:out');await fill('cat','Проезд');await fill('value','80');await submit();await p.waitForSelector('dialog',{state:'hidden'});await synced();assert.equal(server.payload.ops.length,1);
  await go('settings');const download=p.waitForEvent('download');await go('export');const file=await (await download).path();
- const fs=require('node:fs');const copy=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(copy.ops[0].value,8000);assert.ok(!copy.access_token);
+ const fs=require('node:fs');const copy=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(copy.ops[0].value,8000);assert.equal(copy.notes.length,3);assert.ok(!copy.access_token);
  await go('signout');await p.waitForSelector('#loginForm');assert.ok(!(await p.locator('body').innerText()).includes('Проезд'));
  await p.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));await ctx.setOffline(true);await p.reload();await p.waitForSelector('#loginForm');await login('bad-password');await p.waitForSelector('.error:not(:empty)');await login();await p.waitForSelector('nav button');
  await go('tx:in');await fill('cat','Продажа');await fill('value','170');await submit();await p.waitForSelector('dialog',{state:'hidden'});assert.equal(server.payload.ops.length,1);
  await ctx.setOffline(false);await p.reload();await login();await synced();assert.equal(server.payload.ops.length,2);
  const second=await device();await second.login();await second.synced();
- assert.equal(await second.p.evaluate(()=>db.ops.length),2);
+ assert.equal(await second.p.evaluate(()=>db.ops.length),2);assert.equal(await second.p.evaluate(()=>db.notes.length),3);
  await go('tx:in');await fill('cat','Другое');await fill('value','400');await submit();await p.waitForSelector('dialog',{state:'hidden'});await synced();
  await second.go('tx:out');await second.fill('cat','Подарок');await second.fill('value','100');await second.submit();await second.p.waitForFunction(()=>document.querySelector('[data-sync]')?.textContent.includes('версии'));
  assert.equal(server.payload.ops[0].value,40000);
@@ -59,7 +61,7 @@ if(new URL(url).hostname!=='127.0.0.1')throw Error('Use a loopback test server')
  assert.equal(await second.p.evaluate(()=>db.ops[0].value),40000);
  assert.equal(await second.p.evaluate(()=>Cloud.copy.ops[0].value),10000);
  await go('settings');await p.locator('#backup').setInputFiles(file);await submit();await p.waitForSelector('dialog',{state:'hidden'});await synced();assert.equal(server.payload.ops.length,1);
- await go('settings');await go('demo');await go('monthly:out');
+ await go('settings');await go('demo');assert.equal(await p.locator('#recentOps .row').count(),3);await go('monthly:out');
  const feeRow=p.locator('#results .row').filter({hasText:'Проценты · Платёж'});
  assert.match(await feeRow.innerText(),/1\s?060/);
  await go('filter:in');assert.equal(await feeRow.count(),0);
@@ -73,4 +75,3 @@ if(new URL(url).hostname!=='127.0.0.1')throw Error('Use a loopback test server')
  assert.deepEqual(errors,[]);console.log('PASS flowers, monthly interest, auth, migration, encrypted cache, offline, two devices, conflict, JSON import/export');
  }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});
-

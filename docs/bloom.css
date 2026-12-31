@@ -62,8 +62,6 @@ main>.cloud-state{margin:0 0 10px 1px;font-size:12px;min-height:31px;color:#b9b1
 }
 .actions .action-in{--light:#ff9f70}.actions .action-reports{--light:#ab66ff}.actions .action-debt{--light:#f250be}
 .actions .action .flower{filter:drop-shadow(0 4px 10px color-mix(in srgb,var(--light) 24%,transparent))}
-.quick{background:#17151e;border-radius:var(--control);box-shadow:var(--rim);padding:5px 6px 5px 14px;margin-bottom:20px}
-.quick>svg{color:#c299ff}.quick button{background:#30283b;color:#e3c9ff}.quick input{font-size:16px}.quick input::placeholder{font-size:14px;color:#aba2b7}
 .box,details,.tile{border-radius:var(--radius);background:linear-gradient(130deg,#1d1b23 0%,#17161d 84%);box-shadow:var(--rim);margin:0 0 11px}
 .box{padding:var(--space)}.box.tight{padding:4px var(--space)}
 .box .box,dialog .box,details details,dialog .tile{background:#ffffff08}
@@ -239,3 +237,7 @@ dialog[open]:has(.notification-panel){
 .order-item [data-step="-1"] svg{transform:rotate(180deg)}
 .order-item.lifted{position:relative;z-index:2;background:#47304e;box-shadow:0 0 0 1px #ff82ad,0 8px 20px #0006}
 .order-item.lifted [data-grip]{cursor:grabbing;color:#ff95b4}
+
+.home-accounts{margin-top:22px}
+#recentOps .head{margin-top:20px}
+@media(min-width:650px){#recentOps .head{margin-top:0}}

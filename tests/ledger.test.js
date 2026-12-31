@@ -5,6 +5,16 @@ const make=()=>({schema:1,currency:'RUB',volume:0,accounts:[{id:'a',name:'Кар
 const {agreed,fixedCharge,paidFee}=require('../docs/ledger.js');
 const {rateAt,recount}=require('../docs/ledger.js');
 const {manualAccounts,savings,interestEstimate,indexFees}=require('../docs/ledger.js');
+test('Old backups load and note validation rejects broken text, duplicate IDs and invalid dates',()=>{
+ const db=make();
+ validate(db);
+ const n={id:'n1',title:'Ремонт',body:'# Покупки\n**−1200** ₽ 🌹',updatedAt:Date.now()};
+ db.notes=[n];validate(db);
+ for(const change of [{id:'a'},{title:' '},{updatedAt:-1},{body:'\0'},{body:'\ud800'},{body:'x'.repeat(50001)}]){
+  assert.throws(()=>validate({...db,notes:[{...n,...change}]}));
+ }
+ assert.throws(()=>validate({...db,notes:[n,n]}));
+});
 test('Old balances survive transition, corrections and deletion without duplicating transfers',()=>{
  const db=make();
  db.accounts.push({...db.accounts[0],id:'b',base:0,goal:80000,monthly:2000});
@@ -46,6 +56,33 @@ test('Running totals separate cards, periods, and purchases and reflow after cor
 const loan={id:'d',name:'Кредит',out:false,loan:true,original:50000,base:50000,rate:12,term:10,payment:6000,start:today(),due:today()};
 const op={id:'t',kind:'pay',name:'Платёж',account:'a',debt:'d',cat:'Проценты',date:today(),value:6000,fee:500};
 const bill={id:'b',kind:'out',date:today(),name:'Свет',cat:'Дом',dated:true,repeat:false,value:8000};
+test('Interest rounds half a kopeck up consistently for savings, schedules and forecasts',()=>{
+ assert.equal(interestEstimate(10000,1.14),10);
+ assert.equal(interestEstimate(9999,1.14),9);
+ assert.equal(interestEstimate(10000,1.139),9);
+ assert.equal(interestEstimate(99000000000000,999),82417500000000);
+ assert.equal(schedule(10000,1.14,11000,today()).rows[0].fee,10);
+ const db=make(),d={...loan,base:10000,original:10000,rate:1.14,payment:11000};
+ db.debts.push(d);validate(db);assert.equal(debtPlan(db,d)[0].left,10010);
+});
+test('Plan links respect occurrence dates, split payments, other plans and repeat end',()=>{
+ const db=make(),start=shift(today(),-2),prior=month(shift(today(),-1));
+ db.plans=[{...bill,date:start,repeat:true,end:prior},{...bill,id:'c',date:start}];
+ const linked={...op,kind:'out',value:1000,fee:0,debt:'',plan:'b',cat:'Дом',period:prior};
+ db.ops=[linked,{...linked,id:'u',value:2000},{...linked,id:'v',period:month(start)}];
+ validate(db);
+ assert.equal(events(db,prior)[0].paid,3000);
+ assert.deepEqual(events(db,month(start)).map(e=>e.paid),[1000,0]);
+ assert.equal(events(db,month()).length,0);
+ for(const patch of [{plan:'c'},{period:month()},{period:month(shift(start,-1))},{plan:'unknown'},{cat:'Еда'}]){
+  assert.throws(()=>validate({...db,ops:[{...linked,...patch}]}));
+ }
+});
+test('Forecast accumulates multiple flows on the same day',()=>{
+ const db=make();
+ db.plans=[bill,{...bill,id:'b2',value:1000},{...bill,id:'salary',kind:'in',value:5000}];
+ validate(db);assert.equal(forecast(db,1)[0].v,96000);
+});
 test('Annuity, final rounding, fixed payment and non-amortizing case',()=>{
  const p=10000000,v=annuity(p,12,12);
  assert.equal(v,888488);

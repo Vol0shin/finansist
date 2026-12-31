@@ -30,17 +30,26 @@ function recount(ops,check=false){
 }
 function schedule(p,rate,payment,start,limit=1200,rates=[]){
   let rows=[],interest=0;
-  if(payment<=round(p*rateAt({rate,rates},start)/1200)&&p>0)return {error:'Платёж не покрывает проценты и основной долг. Остаток не уменьшится.'};
+  const terms={rate,rates};
   for(let n=0;p>0&&n<limit;n++){
-    const fee=round(p*rateAt({rate,rates},shift(start,n))/1200), principal=Math.min(p,payment-fee);
-    if(principal<=0)return {error:'С '+shift(start,n)+' платёж не покрывает проценты. Увеличьте сумму.'};
+    const at=shift(start,n),fee=interestEstimate(p,rateAt(terms,at)),principal=Math.min(p,payment-fee);
+    if(principal<=0)return {error:n?'С '+at+' платёж не покрывает проценты. Увеличьте сумму.':'Платёж не покрывает проценты и основной долг. Остаток не уменьшится.'};
     interest+=fee;p-=principal;
-    rows.push({date:shift(start,n),fee,principal,value:fee+principal,left:p});
+    rows.push({date:at,fee,principal,value:fee+principal,left:p});
   }
   return p>0?{error:'Срок превышает 100 лет. Проверьте сумму платежа.'}:{rows,interest,total:sum(rows,r=>r.value),end:rows.at(-1)?.date};
 }
 const savings=a=>a.savings===true||a.goal>0;
-const interestEstimate=(principal,rate,months=1)=>round(Math.max(0,principal)*rate*months/1200);
+function interestEstimate(principal,rate,months=1){
+ // For rates entered with the form's 0.001% step, round half a kopeck up
+ // without a floating-point percentage product (e.g. 100 ₽ at 1.14%).
+ const p=Math.max(0,principal),milli=round(rate*1000);
+ if(!Number.isSafeInteger(p)||!Number.isSafeInteger(months)||milli/1000!==rate||rate<0||rate>999||months<0)
+  return round(p*rate*months/1200);
+ const numerator=p*milli*months;
+ if(Number.isSafeInteger(numerator+600000))return Math.floor((numerator+600000)/1200000);
+ return Number((BigInt(p)*BigInt(milli)*BigInt(months)+600000n)/1200000n);
+}
 // Preserve the last visible balance once, including transfers and ordinary flows.
 // Only explicitly posted debt operations remain linked to cash after this step.
 function manualAccounts(db){
@@ -136,25 +145,33 @@ function reserved(db,a){
 }
 const available=(db,a)=>balance(db,a.id)-reserved(db,a);
 const liquid=db=>sum(db.accounts.filter(a=>!savings(a)),a=>available(db,a));
+function occursIn(b,m){
+  const start=month(b.date);
+  return m>=start&&(b.repeat||m===start)&&(!b.end||m<=b.end);
+}
 function events(db,m){
   const list=[];
+  const payments=new Map();
+  for(const o of db.ops)if(o.plan&&o.period===m)payments.set(o.plan,(payments.get(o.plan)||0)+o.value);
   for(const b of db.plans){
-    const n=gap(b.date,m);
-    if(n<0||(!b.repeat&&n>0)||(b.end&&m>b.end))continue;
-    const paid=sum(db.ops.filter(o=>o.plan===b.id&&o.period===m),o=>o.value);
-    list.push({...b,date:shift(b.date,n),period:m,paid,left:Math.max(0,b.value-paid)});
+    if(!occursIn(b,m))continue;
+    const paid=payments.get(b.id)||0;
+    list.push({...b,date:shift(b.date,gap(b.date,m)),period:m,paid,left:Math.max(0,b.value-paid)});
   }
   return list;
 }
-function budget(db,m,kind){
+function budget(db,m,kind,monthlyEvents=events(db,m)){
   const rows=new Map();
   const get=cat=>{if(!rows.has(cat))rows.set(cat,{cat,limit:0,due:0,actual:0,paid:0});return rows.get(cat)};
-  for(const e of events(db,m).filter(e=>e.kind===kind)){
+  for(const e of monthlyEvents)if(e.kind===kind){
     const r=get(e.cat);
     if(e.dated){r.due+=e.value;r.paid+=Math.min(e.paid,e.value)}
     else r.limit+=e.value;
   }
-  for(const o of db.ops.filter(o=>month(o.date)===m&&amount(db,o,kind)>0))get(o.cat).actual+=amount(db,o,kind);
+  for(const o of db.ops)if(month(o.date)===m){
+    const value=amount(db,o,kind);
+    if(value>0)get(o.cat).actual+=value;
+  }
   return [...rows.values()].map(r=>({...r,plan:Math.max(r.due,r.limit),remaining:Math.max(0,r.due-r.paid,r.limit-r.actual)}));
 }
 function debtPlan(db,d){
@@ -168,7 +185,8 @@ function debtPlan(db,d){
  for(let i=0;p>0&&i<14;i++,k++){
    const at=shift(d.due,k),now=month(at)===month(),part=now?paid:0;
    if(part>=d.payment)continue;
-   const interest=now&&part?Math.max(0,round((p+sum(paidThisMonth,o=>o.value-o.fee))*rateAt(d,at)/1200)-sum(paidThisMonth,o=>o.fee)):round(p*rateAt(d,at)/1200);
+   const fees=part?sum(paidThisMonth,o=>o.fee):0;
+   const interest=Math.max(0,interestEstimate(p+part-fees,rateAt(d,at))-fees);
    const v=Math.min(d.payment-part,p+interest);
    projected.push({date:at,name:d.name,left:v,kind:d.out?'in':'out',debt:d.id});
    p-=v-interest;
@@ -176,8 +194,11 @@ function debtPlan(db,d){
  return projected;
 }
 function forecast(db,horizon){
-  const start=today(),end=shift(month()+'-01',horizon),flows=[];
-  const add=(date,v)=>flows.push({date:date<start?start:date,v});
+  const start=today(),end=shift(month(start)+'-01',horizon),flows=new Map();
+  const add=(date,v)=>{
+    const at=date<start?start:date;
+    flows.set(at,(flows.get(at)||0)+v);
+  };
   const first=[month(),...db.plans.filter(b=>b.dated).map(b=>month(b.date))].sort()[0];
   for(let n=gap(start,first);n<horizon;n++){
     const m=month(shift(start,n)),ev=events(db,m);
@@ -186,7 +207,7 @@ function forecast(db,horizon){
       const hold=e.reserveAccount&&month(db.plans.find(b=>b.id===e.id).date)===m?Math.max(0,e.hold-e.paid):0;
       add(e.date,e.kind==='in'?e.left:hold-e.left);
     }
-    if(n>=0)for(const kind of ['in','out'])for(const r of budget(db,m,kind)){
+    if(n>=0)for(const kind of ['in','out'])for(const r of budget(db,m,kind,ev)){
       const rest=r.remaining-(r.due-r.paid);
       if(rest>0)add(iso(new Date(+m.slice(0,4),+m.slice(5),0,12)),kind==='in'?rest:-rest);
     }
@@ -194,7 +215,7 @@ function forecast(db,horizon){
   for(const d of db.debts)for(const e of debtPlan(db,d))if(e.date<end)add(e.date,e.kind==='in'?e.left:-e.left);
   let v=liquid(db),series=[];
   for(let day=date(start);iso(day)<end;day.setDate(day.getDate()+1)){
-    const at=iso(day);v+=sum(flows.filter(f=>f.date===at),f=>f.v);
+    const at=iso(day);v+=flows.get(at)||0;
     series.push({date:at,v});
   }
   return series;
@@ -206,6 +227,19 @@ function validate(db){
  const title=s=>typeof s==='string'&&s.trim()&&s.length<=150;
  ok(db?.schema===1&&db.currency==='RUB'&&typeof db.volume==='number'&&db.volume>=0&&db.volume<=1);
  const ids=new Set();
+ if(db.notes!==undefined){
+  ok(Array.isArray(db.notes)&&db.notes.length<=500);
+  let length=0;
+  for(const n of db.notes){
+   ok(n&&typeof n.id==='string'&&/^[a-zA-Z0-9-]{1,60}$/.test(n.id)&&!ids.has(n.id));
+   ok(title(n.title)&&n.title.length<=120&&typeof n.body==='string'&&n.body.length<=50000);
+   ok(!/[\0\uD800-\uDFFF]/u.test(n.title)&&!/[\0\uD800-\uDFFF]/u.test(n.body));
+   ok(Number.isSafeInteger(n.updatedAt)&&n.updatedAt>=0&&n.updatedAt<=8640000000000000);
+   ids.add(n.id);length+=n.title.length+n.body.length;
+  }
+  if(length>1000000&&new TextEncoder().encode(JSON.stringify(db.notes)).length>8*1024*1024)
+   throw Error('Размер заметок превышает 8 МБ. Скачайте часть заметок и освободите место.');
+ }
  ok(Array.isArray(db.holdings??[])&&Array.isArray(db.snapshots??[]));
  const tickers=new Set();
  for(const h of db.holdings||[]){
@@ -245,28 +279,39 @@ function validate(db){
    ok(initial&&initial.kind==='borrow'&&initial.debt===d.id&&initial.value===d.original&&initial.date===d.start&&d.base===(d.extra||0));
   }
  }
+ const plansById=new Map(db.plans.map(b=>[b.id,b]));
+ const accountsById=new Set(db.accounts.map(a=>a.id));
+ const debtsById=new Map(db.debts.map(d=>[d.id,d]));
+ const historyByDebt=new Map(),now=today();
  for(const o of db.ops){
-  ok(good(o.date)&&o.date<=today()&&money(o.value)&&o.value>0&&money(o.fee)&&o.fee>=0&&o.fee<=o.value&&title(o.cat));
+  ok(good(o.date)&&o.date<=now&&money(o.value)&&o.value>0&&money(o.fee)&&o.fee>=0&&o.fee<=o.value&&title(o.cat));
   ok(['out','in','move','borrow','pay','up','down'].includes(o.kind));
   ok(o.separate===undefined||typeof o.separate==='boolean');
   if(o.separate)ok(['borrow','pay'].includes(o.kind)&&!o.account);
   else ok(['up','down'].includes(o.kind)?!o.account:
-   (['in','out'].includes(o.kind)&&o.account===''&&!o.since)||db.accounts.some(a=>a.id===o.account));
+   (['in','out'].includes(o.kind)&&o.account===''&&!o.since)||accountsById.has(o.account));
   if(o.recordOnly!==undefined)ok(typeof o.recordOnly==='boolean'&&(!o.recordOnly||!!o.debt));
-  ok(o.kind==='move'?o.to!==o.account&&db.accounts.some(a=>a.id===o.to):!o.to);
-  ok(['borrow','pay','up','down'].includes(o.kind)?db.debts.some(d=>d.id===o.debt&&d.start<=o.date):!o.debt);
+  ok(o.kind==='move'?o.to!==o.account&&accountsById.has(o.to):!o.to);
+  if(['borrow','pay','up','down'].includes(o.kind)){
+   const debt=debtsById.get(o.debt);
+   ok(debt&&debt.start<=o.date);
+   if(!historyByDebt.has(o.debt))historyByDebt.set(o.debt,[]);
+   historyByDebt.get(o.debt).push(o);
+  }else ok(!o.debt);
   ok(o.kind==='pay'||o.fee===0);
   if(o.commission!==undefined)ok(typeof o.commission==='boolean'&&(!o.commission||o.kind==='up'||o.kind==='pay'&&o.fee===o.value));
   if(o.clock)ok(typeof o.clock==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(o.clock));
   if(o.since!==undefined)ok(good(o.since)&&o.since<=o.date&&money(o.total)&&o.total>0&&o.kind==='out'&&!o.plan&&!o.remind);
   if(o.remind)ok(o.kind==='out'&&good(o.remind)&&o.remind>=o.date&&!o.since);
   if(o.debt)ok(typeof o.debt==='string');
-  if(o.plan)ok(typeof o.plan==='string'&&typeof o.period==='string');
-  if(o.plan)ok(good(o.period+'-01')&&events(db,o.period).some(b=>b.id===o.plan&&b.dated&&b.kind===o.kind&&b.cat===o.cat));
+  if(o.plan){
+   const b=plansById.get(o.plan);
+   ok(b&&b.dated&&b.kind===o.kind&&b.cat===o.cat&&typeof o.period==='string'&&good(o.period+'-01')&&occursIn(b,o.period));
+  }
  }
  for(const d of db.debts){
   let p=d.base;
-  for(const o of debtHistory(db,d)){
+  for(const o of debtHistory({ops:historyByDebt.get(d.id)||[]},d)){
    if(d.extra&&o.fee)throw Error('В истории есть платежи с годовыми процентами. Проверьте их перед сменой условий.');
    p+=delta(o);if(p<0)throw Error('Погашение больше остатка долга. Проверьте платёж и проценты.');
   }

@@ -1,0 +1,14 @@
+.notes-all,.notes-tools button{min-height:44px}
+.notes-all{min-width:44px}
+.notes-tools button,.notes-create{display:flex;align-items:center;justify-content:center;gap:6px}
+.notes-create{margin:4px 0 16px}
+.note-list .row .grow>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.note-text,.note-confirm{overflow-wrap:anywhere;white-space:pre-wrap}
+.note-text{margin:16px 0 22px;line-height:1.55}
+.note-text :is(h1,h2,h3,h4,h5,h6){margin:12px 0 5px;font-weight:650;font-size:16px;line-height:1.25;color:#ebceff}
+.note-text h1{font-size:22px}
+.note-text h2{font-size:19px}
+.note-format{display:flex;gap:4px}
+.note-format button{min-width:44px;min-height:44px;border-radius:14px;color:#edceff;background:#ffffff0b}
+#noteBody{width:100%;display:block;min-height:138px;max-height:42dvh;resize:vertical;font:inherit;font-size:16px;line-height:1.5;color:inherit;background:#130f18;padding:13px;border:1px solid #ffffff20;border-radius:16px;margin:6px 0 8px}
+#noteBody:focus{outline:2px solid #da9bff}
